@@ -1,0 +1,16 @@
+[package]
+name = "batchtool-core"
+description = "batchTool: batch processing of DWG files (texts, attributes, layers) without a CAD user interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+document.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+chrono.workspace = true
+ttf-parser.workspace = true

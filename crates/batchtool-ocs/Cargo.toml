@@ -1,0 +1,17 @@
+[package]
+name = "batchtool-ocs"
+description = "batchTool as a plugin for Open CAD Studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+# Open CAD Studio loads the plugin as a dynamic library.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+batchtool-core.workspace = true
+ocs_plugin_api.workspace = true
+serde_json.workspace = true

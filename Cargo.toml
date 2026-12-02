@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = ["crates/batchtool-core", "crates/batchtool-ocs"]
+
+[workspace.package]
+version = "3.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+authors = ["Oliver Hagmann"]
+repository = "https://github.com/ohagmann/batchtool-ocs"
+
+[workspace.dependencies]
+# The drawing model Open CAD Studio is built on (MPL-2.0). Same revision as the
+# host, so the plugin reads and writes drawings exactly as the editor does.
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "8f6f3c746c73477e59e4b27aadf9999e374c6418" }
+# The Open CAD Studio plugin contract (GPL-3.0-only), at the host revision the
+# plugin is tested with (Open CAD Studio v2026.48).
+ocs_plugin_api = { git = "https://github.com/HakanSeven12/OpenCADStudio", rev = "fe7adfcef1475a785961500cdce7965ce2fb0a2a", features = ["host"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+ttf-parser = "0.25"
+batchtool-core = { path = "crates/batchtool-core" }
+
+[profile.release]
+debug = 1

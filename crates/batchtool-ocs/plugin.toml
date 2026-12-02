@@ -1,0 +1,13 @@
+[plugin]
+id = "batchtool"
+name = "batchTool"
+version = "3.0.0"
+description = "Batch processing of DWG files: replace texts and attribute values, change layers and run command scripts in many drawings at once."
+author = "Oliver Hagmann"
+license = "GPL-3.0-only"
+
+[opencad]
+api_version = 33
+ribbon_order = 45
+command_prefixes = ["BT_"]
+xdata_apps = []
