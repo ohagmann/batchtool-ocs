@@ -55,7 +55,7 @@ pub(crate) const PREPARE: &str = "BT_PREPARE";
 pub(crate) const STEP: &str = "BT_STEP";
 pub(crate) const END: &str = "BT_END";
 pub(crate) const SCRIPT_PREPARE: &str = "BT_SCRIPT_PREPARE";
-pub(crate) const SCRIPT_DONE: &str = "BT_SCRIPT_DONE";
+pub(crate) const SCRIPT_STEP: &str = "BT_SCRIPT_STEP";
 pub(crate) const SCRIPT_END: &str = "BT_SCRIPT_END";
 
 /// Note before a run that writes many drawings.
@@ -281,7 +281,7 @@ impl BuiltinPlugin for BatchTool {
             STEP => self.step(host, rest),
             END => self.end(host, rest),
             SCRIPT_PREPARE => self.script_prepare(host, rest),
-            SCRIPT_DONE => self.script_done(host, rest),
+            SCRIPT_STEP => self.script_step(host, rest),
             SCRIPT_END => self.script_end(host, rest),
             _ => return false,
         }
@@ -303,12 +303,5 @@ mod tests {
             ("BATCHTOOL".to_owned(), " text")
         );
         assert_eq!(command("BT"), ("BT".to_owned(), ""));
-    }
-
-    #[test]
-    fn start_lines_name_the_script() {
-        let l = run::start_lines(42);
-        assert!(l.starts_with("BT_PREPARE 42\nSCRIPT \""));
-        assert!(l.ends_with("run.scr\""));
     }
 }

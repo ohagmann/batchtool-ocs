@@ -1,25 +1,26 @@
 //! A run, in steps Open CAD Studio calls one after the other.
 //!
 //! Open CAD Studio ends a plugin command that stays silent for 30 s and any
-//! that runs longer than a few minutes. A run over many drawings therefore
-//! goes through a script the plugin writes: one line `BT_STEP` per ten
-//! drawings and `BT_END` at the end. Each line is a short command of its own;
-//! "Cancel" in the status bar stops the run before the next drawing, the
-//! remaining lines then do nothing. The scripts of the script tab run after
-//! that, in a second script, once the user agrees.
+//! that runs longer than a few minutes. "Start" in the window therefore sends
+//! a list of command lines: `BT_PREPARE`, one `BT_STEP` per ten drawings and
+//! `BT_END`. Each line is a short command of its own; "Cancel" in the status
+//! bar stops the run before the next drawing, the remaining lines then do
+//! nothing. The script tab runs afterwards the same way (`BT_SCRIPT_…`) once
+//! the user agrees: each drawing in an Open CAD Studio without window.
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use batchtool_core::job::{log_path, process_file, Job, Outcome, Plan, Totals};
+use batchtool_core::scripts::{ocs_program, run_on_drawing, ScriptRun};
 use batchtool_core::tr;
 use ocs_plugin_api::dialog::{DialogControl, DialogDef, TextStyle};
 use ocs_plugin_api::host::{HostApi, HostNotification, PluginNotification};
 
 use crate::settings::run_folder;
-use crate::{notice, BatchTool, END, PREPARE, SCRIPT_DONE, SCRIPT_END, SCRIPT_PREPARE, STEP};
+use crate::{notice, BatchTool, END, PREPARE, SCRIPT_END, SCRIPT_PREPARE, SCRIPT_STEP, STEP};
 
-/// Drawings per `BT_STEP`.
+/// Drawings per step.
 pub const STEP_FILES: usize = 10;
 
 pub fn new_token() -> u64 {
@@ -28,23 +29,42 @@ pub fn new_token() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-fn quoted(p: &Path) -> String {
-    format!("\"{}\"", p.display())
+/// The command lines of a run over `files` drawings. One step more than
+/// needed, in case a drawing came into the folder meanwhile.
+pub fn start_lines(token: u64, files: usize, edits: bool) -> String {
+    let mut l = vec![format!("{PREPARE} {token}")];
+    if edits {
+        for _ in 0..files.div_ceil(STEP_FILES) + 1 {
+            l.push(format!("{STEP} {token}"));
+        }
+    }
+    l.push(format!("{END} {token}"));
+    l.join("\n")
 }
 
-/// The command lines that start a run with the saved settings.
-pub fn start_lines(token: u64) -> String {
-    format!(
-        "{PREPARE} {token}\nSCRIPT {}",
-        quoted(&run_folder(token).join("run.scr"))
-    )
+fn script_lines(token: u64, files: usize) -> String {
+    let mut l = vec![format!("{SCRIPT_PREPARE} {token}")];
+    for _ in 0..files.div_ceil(STEP_FILES) {
+        l.push(format!("{SCRIPT_STEP} {token}"));
+    }
+    l.push(format!("{SCRIPT_END} {token}"));
+    l.join("\n")
 }
 
-fn script_lines(token: u64) -> String {
-    format!(
-        "{SCRIPT_PREPARE} {token}\nSCRIPT {}",
-        quoted(&run_folder(token).join("scripts.scr"))
-    )
+/// The script tab of a run.
+#[derive(Default)]
+struct ScriptStage {
+    files: Vec<PathBuf>,
+    script: PathBuf,
+    program: PathBuf,
+    next: usize,
+    ok: usize,
+    failed: usize,
+    skipped: usize,
+    backups: usize,
+    failures: Vec<String>,
+    started: Option<Instant>,
+    cancelled_after: Option<usize>,
 }
 
 /// What a run keeps from step to step.
@@ -61,11 +81,28 @@ pub struct Run {
     started: Instant,
     now: chrono::NaiveDateTime,
     progress: Progress,
+    scripts: ScriptStage,
+    /// Drawings backed up in this run.
+    backed_up: std::collections::HashSet<PathBuf>,
 }
 
 impl Run {
     fn files(&self) -> &[PathBuf] {
         self.plan.as_ref().map_or(&[], |p| &p.files)
+    }
+
+    fn write_log(&self) -> Option<(String, TextStyle)> {
+        if !self.job.files.log_file {
+            return None;
+        }
+        let p = log_path(&self.job.files.folder(), self.now);
+        Some(match std::fs::write(&p, self.log.join("\n") + "\n") {
+            Ok(()) => (
+                tr!("Protokoll: {}", "Log: {}", p.display()),
+                TextStyle::Muted,
+            ),
+            Err(e) => (format!("{}: {e}", p.display()), TextStyle::Danger),
+        })
     }
 }
 
@@ -78,7 +115,7 @@ struct Progress {
 }
 
 impl Progress {
-    const LINE_EVERY: std::time::Duration = std::time::Duration::from_millis(150);
+    const LINE_EVERY: Duration = Duration::from_millis(150);
 
     fn report(&mut self, host: &mut dyn HostApi, i: usize, n: usize, text: &str) {
         let percent = (i * 100).checked_div(n).map_or(100, |p| p.min(100) as u8);
@@ -111,23 +148,40 @@ fn token_of(rest: &str) -> Option<u64> {
     rest.split_whitespace().next()?.parse().ok()
 }
 
+fn file_name(p: &Path) -> String {
+    p.file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The drawing below the folder of the run, with its sub-folder.
+fn shown(root: &Path, p: &Path) -> String {
+    p.strip_prefix(root)
+        .ok()
+        .filter(|r| !r.as_os_str().is_empty())
+        .map_or_else(|| file_name(p), |r| r.display().to_string())
+}
+
+fn gone(host: &mut dyn HostApi) {
+    host.push_error(&tr!(
+        "batchTool: dieser Lauf ist nicht mehr da (Open CAD Studio neu gestartet?).",
+        "batchTool: this run is gone (Open CAD Studio restarted?)."
+    ));
+}
+
 impl BatchTool {
-    /// `BT_PREPARE <token>`: plan the run with the saved settings and write
-    /// its script.
+    /// `BT_PREPARE <token>`: plan the run with the saved settings.
     pub(crate) fn prepare(&self, host: &mut dyn HostApi, rest: &str) {
         let Some(token) = token_of(rest) else {
             host.push_error("BT_PREPARE <token>");
             return;
         };
         let job = self.shared.lock().unwrap().job.clone();
-        let folder = run_folder(token);
-        let script = folder.join("run.scr");
         let now = chrono::Local::now().naive_local();
         let (plan, problems) = match job.plan() {
             Ok(p) => (Some(p), Vec::new()),
             Err(p) => (None, p),
         };
-        let mut lines = Vec::new();
         let mut log = vec![
             format!(
                 "batchTool {} – {}",
@@ -138,36 +192,19 @@ impl BatchTool {
             tr!("Reiter: {}", "Tabs: {}", job.active_tabs().join(", ")),
         ];
         if let Some(plan) = &plan {
-            let n = plan.files.len();
-            log.push(batchtool_core::i18n::count(
-                n,
+            let count = batchtool_core::i18n::count(
+                plan.files.len(),
                 ("Zeichnung", "Zeichnungen"),
                 ("drawing", "drawings"),
-            ));
-            host.push_info(&tr!(
-                "batchTool: {} – {}",
-                "batchTool: {} – {}",
-                batchtool_core::i18n::count(
-                    n,
-                    ("Zeichnung", "Zeichnungen"),
-                    ("drawing", "drawings")
-                ),
+            );
+            log.push(count.clone());
+            host.push_info(&format!(
+                "batchTool: {count} – {}",
                 job.active_tabs().join(" → ")
             ));
-            if plan.edits_drawings() {
-                for _ in 0..n.div_ceil(STEP_FILES) {
-                    lines.push(format!("{STEP} {token}"));
-                }
-            }
         }
         for p in &problems {
             host.push_error(p);
-        }
-        lines.push(format!("{END} {token}"));
-        let written = std::fs::create_dir_all(&folder)
-            .and_then(|()| std::fs::write(&script, lines.join("\n") + "\n"));
-        if let Err(e) = written {
-            host.push_error(&format!("{}: {e}", script.display()));
         }
         *self.run.lock().unwrap() = Some(Run {
             token,
@@ -181,6 +218,8 @@ impl BatchTool {
             started: Instant::now(),
             now,
             progress: Progress::default(),
+            scripts: ScriptStage::default(),
+            backed_up: Default::default(),
         });
     }
 
@@ -188,11 +227,7 @@ impl BatchTool {
     pub(crate) fn step(&self, host: &mut dyn HostApi, rest: &str) {
         let mut guard = self.run.lock().unwrap();
         let Some(run) = guard.as_mut().filter(|r| Some(r.token) == token_of(rest)) else {
-            host.push_error(&tr!(
-                "batchTool: dieser Lauf ist nicht mehr da (Open CAD Studio neu gestartet?).",
-                "batchTool: this run is gone (Open CAD Studio restarted?)."
-            ));
-            return;
+            return gone(host);
         };
         let Some(plan) = run.plan.as_ref() else {
             return;
@@ -210,39 +245,34 @@ impl BatchTool {
             }
             let path = plan.files[run.next].clone();
             let report = process_file(plan, &path, &open, run.now);
-            let line = report.line();
-            match report.outcome {
-                Outcome::Failed(_) => {
-                    host.push_error(&line);
-                    run.failures.push(line.clone());
-                }
-                _ => host.push_output(&line),
+            let line = report.line_in(&run.job.files.folder());
+            if let Outcome::Failed(_) = report.outcome {
+                host.push_error(&line);
+                run.failures.push(line.clone());
+            } else {
+                host.push_output(&line);
             }
             run.log.push(line);
+            if report.backup.is_some() {
+                run.backed_up.insert(path.clone());
+            }
             run.totals.add(&report);
             run.next += 1;
-            let name = path
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
             run.progress.report(
                 host,
                 run.next,
                 n,
-                &format!("batchTool {}/{n}: {name}", run.next),
+                &format!("batchTool {}/{n}: {}", run.next, file_name(&path)),
             );
         }
     }
 
-    /// `BT_END <token>`: the summary, the log file, and the scripts if any.
+    /// `BT_END <token>`: the summary, the log file, and the question for
+    /// the scripts.
     pub(crate) fn end(&self, host: &mut dyn HostApi, rest: &str) {
         let mut guard = self.run.lock().unwrap();
         let Some(run) = guard.as_mut().filter(|r| Some(r.token) == token_of(rest)) else {
-            host.push_error(&tr!(
-                "batchTool: dieser Lauf ist nicht mehr da.",
-                "batchTool: this run is gone."
-            ));
-            return;
+            return gone(host);
         };
         if !run.problems.is_empty() {
             let mut d = DialogDef::new(tr!(
@@ -253,8 +283,7 @@ impl BatchTool {
             for p in &run.problems {
                 d = d.with_control(styled(p, TextStyle::Danger));
             }
-            notice(host, d);
-            return;
+            return notice(host, d);
         }
         let edits = run.plan.as_ref().is_some_and(Plan::edits_drawings);
         let n = run.files().len();
@@ -267,16 +296,7 @@ impl BatchTool {
             for l in &summary {
                 host.push_info(l);
             }
-            if run.job.files.log_file {
-                let p = log_path(&run.job.files.folder(), run.now);
-                log_note = Some(match std::fs::write(&p, run.log.join("\n") + "\n") {
-                    Ok(()) => (
-                        tr!("Protokoll: {}", "Log: {}", p.display()),
-                        TextStyle::Muted,
-                    ),
-                    Err(e) => (format!("{}: {e}", p.display()), TextStyle::Danger),
-                });
-            }
+            log_note = run.write_log();
         }
         let scripts = run.job.scripts.enabled && run.totals.cancelled_after.is_none() && n > 0;
         let t = &run.totals;
@@ -287,6 +307,8 @@ impl BatchTool {
                 "batchTool – fertig, mit Fehlern",
                 "batchTool – done, with errors"
             )
+        } else if scripts && !edits {
+            tr!("batchTool – Skripte", "batchTool – scripts")
         } else {
             tr!("batchTool – fertig", "batchTool – done")
         };
@@ -339,21 +361,23 @@ impl BatchTool {
             }
         }
         if !scripts {
-            notice(host, d);
-            return;
+            return notice(host, d);
         }
+        let count =
+            batchtool_core::i18n::count(n, ("Zeichnung", "Zeichnungen"), ("drawing", "drawings"));
         d = d
             .with_control(styled(
-                &tr!(
-                    "Jetzt die Skripte auf {} ausführen?",
-                    "Run the scripts on {} now?",
-                    batchtool_core::i18n::count(n, ("Zeichnung", "Zeichnungen"), ("drawing", "drawings"))
-                ),
+                &tr!("Jetzt die Skripte auf {count} ausführen?", "Run the scripts on {count} now?"),
                 TextStyle::Heading,
             ))
             .with_control(text(&tr!(
-                "Open CAD Studio öffnet jede Zeichnung, führt die Skripte aus, speichert und schließt sie – sichtbar, der Bildschirm kann dabei schnell flackern. Ein laufendes Skript lässt sich nicht anhalten. {}",
-                "Open CAD Studio opens each drawing, runs the scripts, saves and closes it – visibly; the screen may flicker quickly. A running script cannot be stopped. {}",
+                "Je Zeichnung startet ein Open CAD Studio ohne Fenster, führt die Skripte aus{} und schließt die Zeichnung. Abbrechen geht zwischen zwei Zeichnungen (Statusleiste). {}",
+                "For each drawing an Open CAD Studio without window starts, runs the scripts{} and closes the drawing. Cancelling works between two drawings (status bar). {}",
+                if run.job.scripts.save {
+                    tr!(", speichert", ", saves")
+                } else {
+                    tr!(" (ohne zu speichern)", " (without saving)")
+                },
                 if run.job.files.backup {
                     tr!("Vorher wird jede Zeichnung gesichert.", "Each drawing is backed up first.")
                 } else {
@@ -363,127 +387,262 @@ impl BatchTool {
             .with_control(styled(&crate::cloud_sync(), TextStyle::Muted))
             .submit_label(tr!("Skripte starten", "Start scripts"))
             .cancel_label(tr!("Ohne Skripte beenden", "Finish without scripts"));
-        let lines = script_lines(run.token);
+        let lines = script_lines(run.token, n);
         crate::ask(host, d, lines);
     }
 
-    /// `BT_SCRIPT_PREPARE <token>`: back the drawings up and write the
-    /// script of the script tab.
+    /// `BT_SCRIPT_PREPARE <token>`: the drawings and the script for each.
     pub(crate) fn script_prepare(&self, host: &mut dyn HostApi, rest: &str) {
         let mut guard = self.run.lock().unwrap();
         let Some(run) = guard.as_mut().filter(|r| Some(r.token) == token_of(rest)) else {
-            host.push_error(&tr!(
-                "batchTool: dieser Lauf ist nicht mehr da.",
-                "batchTool: this run is gone."
-            ));
-            return;
+            return gone(host);
         };
-        let token = run.token;
-        let path = run_folder(token).join("scripts.scr");
-        let mut files = run.files().to_vec();
-        // Not the drawing open here: OPEN would switch to it, CLOSE close it.
-        if let Some(open) = host.document_path(host.tab_id()) {
-            let before = files.len();
-            files.retain(|f| f != &open);
-            if files.len() < before {
-                host.push_output(&tr!(
-                    "Übersprungen (in Open CAD Studio geöffnet): {}",
-                    "Skipped (open in Open CAD Studio): {}",
-                    open.display()
+        let folder = run_folder(run.token);
+        let script = folder.join("per-drawing.scr");
+        let mut stage = ScriptStage {
+            files: run.files().to_vec(),
+            script: script.clone(),
+            started: Some(Instant::now()),
+            ..ScriptStage::default()
+        };
+        let program = ocs_program();
+        let written = run.job.scripts.per_drawing().and_then(|s| {
+            std::fs::create_dir_all(&folder)
+                .and_then(|()| std::fs::write(&script, s))
+                .map_err(|e| format!("{}: {e}", script.display()))
+        });
+        match (written, program) {
+            (Ok(()), Some(p)) => {
+                stage.program = p;
+                host.push_info(&tr!(
+                    "batchTool: Skripte auf {} Zeichnungen …",
+                    "batchTool: scripts on {} drawings …",
+                    stage.files.len()
                 ));
+                run.log.push(String::new());
+                run.log.push(tr!("Skripte:", "Scripts:"));
             }
-        }
-        if run.job.files.backup {
-            let mut backups = 0;
-            for (i, f) in files.iter().enumerate() {
-                match run.job.files.back_up(f, run.now) {
-                    Ok(_) => backups += 1,
-                    Err(e) => host.push_error(&tr!("Keine Sicherung: {e}", "No backup: {e}")),
-                }
-                run.progress.report(
-                    host,
-                    i + 1,
-                    files.len(),
-                    &tr!("Sichern {}/{}", "Backing up {}/{}", i + 1, files.len()),
-                );
-            }
-            host.push_info(&tr!(
-                "{backups} Zeichnungen gesichert.",
-                "{backups} drawings backed up."
-            ));
-        }
-        let script = run.job.scripts.whole_script(
-            &files,
-            |i| format!("{SCRIPT_DONE} {token} {}", i + 1),
-            &format!("{SCRIPT_END} {token}"),
-        );
-        let script = match script {
-            Ok(s) => s,
-            Err(e) => {
+            (Err(e), _) => {
                 host.push_error(&e);
-                format!("{SCRIPT_END} {token}\n")
+                stage.files.clear();
             }
-        };
-        run.started = Instant::now();
-        run.next = 0;
-        run.totals.files = files.len();
-        if let Err(e) = std::fs::write(&path, script) {
-            host.push_error(&format!("{}: {e}", path.display()));
+            (_, None) => {
+                host.push_error(&tr!(
+                    "Open CAD Studio für die Skripte nicht gefunden (BATCHTOOL_OCS setzen).",
+                    "Open CAD Studio for the scripts not found (set BATCHTOOL_OCS)."
+                ));
+                stage.files.clear();
+            }
         }
+        run.progress = Progress::default();
+        run.scripts = stage;
     }
 
-    /// `BT_SCRIPT_DONE <token> <i>`: drawing `i` went through the scripts.
-    pub(crate) fn script_done(&self, host: &mut dyn HostApi, rest: &str) {
+    /// `BT_SCRIPT_STEP <token>`: the scripts on the next drawings.
+    pub(crate) fn script_step(&self, host: &mut dyn HostApi, rest: &str) {
         let mut guard = self.run.lock().unwrap();
         let Some(run) = guard.as_mut().filter(|r| Some(r.token) == token_of(rest)) else {
-            return;
+            return gone(host);
         };
-        let i: usize = rest
-            .split_whitespace()
-            .nth(1)
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(0);
-        run.next = i;
-        let n = run.totals.files;
-        host.push_output(&tr!(
-            "batchTool Skripte: {i}/{n}",
-            "batchTool scripts: {i}/{n}"
-        ));
+        let n = run.scripts.files.len();
+        if run.progress.cancelled || run.scripts.next >= n {
+            return;
+        }
+        let open = host.document_path(host.tab_id());
+        let limit = Duration::from_secs(run.job.scripts.time_limit.max(10));
+        let end = (run.scripts.next + STEP_FILES).min(n);
+        while run.scripts.next < end {
+            if run.progress.cancel_wanted(host) {
+                run.scripts.cancelled_after = Some(run.scripts.next);
+                break;
+            }
+            let path = run.scripts.files[run.scripts.next].clone();
+            let name = shown(&run.job.files.folder(), &path);
+            let skip = if open.as_deref() == Some(path.as_path()) {
+                Some(tr!(
+                    "in Open CAD Studio geöffnet – bitte schließen",
+                    "open in Open CAD Studio – please close it"
+                ))
+            } else if path.with_extension("dwl").exists() {
+                Some(tr!(
+                    "in einem CAD-Programm geöffnet (Sperrdatei .dwl daneben)",
+                    "open in a CAD program (lock file .dwl next to it)"
+                ))
+            } else {
+                None
+            };
+            let line = if let Some(why) = skip {
+                run.scripts.skipped += 1;
+                tr!(
+                    "[--] {name} - übersprungen: {why}",
+                    "[--] {name} - skipped: {why}"
+                )
+            } else {
+                let mut backup_failed = None;
+                // Backed up in this run already: that backup is the state before it.
+                if run.job.files.backup && !run.backed_up.contains(&path) {
+                    match run.job.files.back_up(&path, run.now) {
+                        Ok(_) => run.scripts.backups += 1,
+                        Err(e) => backup_failed = Some(e),
+                    }
+                }
+                if let Some(e) = backup_failed {
+                    run.scripts.failed += 1;
+                    tr!(
+                        "[FEHLER] {name} - keine Sicherung möglich, Skripte nicht ausgeführt: {e}",
+                        "[ERROR] {name} - no backup possible, scripts not run: {e}"
+                    )
+                } else {
+                    let mut last_alive = Instant::now();
+                    let progress = &mut run.progress;
+                    let outcome = run_on_drawing(
+                        &run.scripts.program,
+                        &run.scripts.script,
+                        &path,
+                        limit,
+                        || {
+                            // Keep the command alive for Open CAD Studio.
+                            if last_alive.elapsed() > Duration::from_secs(2) {
+                                last_alive = Instant::now();
+                                let _ = host.tab_id();
+                            }
+                            progress.cancel_wanted(host)
+                        },
+                    );
+                    match outcome {
+                        Ok(ScriptRun::Ok) => {
+                            run.scripts.ok += 1;
+                            tr!(
+                                "[OK] {name} - Skripte gelaufen",
+                                "[OK] {name} - scripts done"
+                            )
+                        }
+                        Ok(ScriptRun::Failed(errors)) => {
+                            run.scripts.failed += 1;
+                            tr!(
+                                "[FEHLER] {name} - {}",
+                                "[ERROR] {name} - {}",
+                                errors.join(" / ")
+                            )
+                        }
+                        Ok(ScriptRun::TimedOut) => {
+                            run.scripts.failed += 1;
+                            tr!(
+                                "[FEHLER] {name} - nach {} s abgebrochen (Zeitgrenze)",
+                                "[ERROR] {name} - stopped after {} s (time limit)",
+                                limit.as_secs()
+                            )
+                        }
+                        Ok(ScriptRun::Cancelled) => {
+                            run.scripts.cancelled_after = Some(run.scripts.next);
+                            tr!(
+                                "[--] {name} - abgebrochen, Zeichnung nicht gespeichert",
+                                "[--] {name} - cancelled, drawing not saved"
+                            )
+                        }
+                        Err(e) => {
+                            run.scripts.failed += 1;
+                            tr!("[FEHLER] {name} - {e}", "[ERROR] {name} - {e}")
+                        }
+                    }
+                }
+            };
+            if line.starts_with("[FEHLER]") || line.starts_with("[ERROR]") {
+                host.push_error(&line);
+                run.scripts.failures.push(line.clone());
+            } else {
+                host.push_output(&line);
+            }
+            run.log.push(line);
+            if run.scripts.cancelled_after.is_some() {
+                break;
+            }
+            run.scripts.next += 1;
+            let i = run.scripts.next;
+            run.progress.report(
+                host,
+                i,
+                n,
+                &tr!(
+                    "batchTool Skripte {i}/{n}: {name}",
+                    "batchTool scripts {i}/{n}: {name}"
+                ),
+            );
+        }
     }
 
-    /// `BT_SCRIPT_END <token>`: the scripts are through.
+    /// `BT_SCRIPT_END <token>`: the summary of the scripts.
     pub(crate) fn script_end(&self, host: &mut dyn HostApi, rest: &str) {
-        let guard = self.run.lock().unwrap();
-        let Some(run) = guard.as_ref().filter(|r| Some(r.token) == token_of(rest)) else {
-            return;
+        let mut guard = self.run.lock().unwrap();
+        let Some(run) = guard.as_mut().filter(|r| Some(r.token) == token_of(rest)) else {
+            return gone(host);
         };
-        let secs = run.started.elapsed().as_secs_f64();
-        let mut d = DialogDef::new(tr!(
-            "batchTool – Skripte fertig",
-            "batchTool – scripts done"
-        ))
-        .width(720.0);
+        let s = &run.scripts;
+        let n = s.files.len();
+        let secs = s.started.map_or(0.0, |t| t.elapsed().as_secs_f64());
+        let mut lines = Vec::new();
+        if let Some(k) = s.cancelled_after {
+            lines.push(tr!(
+                "Abgebrochen nach {k} von {n} Zeichnungen.",
+                "Cancelled after {k} of {n} drawings."
+            ));
+        }
+        lines.push(tr!("Skripte gelaufen: {}", "Scripts done: {}", s.ok));
+        lines.push(tr!("Fehler: {}", "Errors: {}", s.failed));
+        lines.push(tr!("Übersprungen: {}", "Skipped: {}", s.skipped));
+        lines.push(tr!("Sicherungen: {}", "Backups: {}", s.backups));
+        lines.push(tr!("Dauer: {secs:.1} s", "Time: {secs:.1} s"));
+        for l in &lines {
+            host.push_info(l);
+        }
+        run.log.extend(lines.iter().cloned());
+        let log_note = run.write_log();
+        let s = &run.scripts;
+        let title = if s.cancelled_after.is_some() {
+            tr!(
+                "batchTool – Skripte abgebrochen",
+                "batchTool – scripts cancelled"
+            )
+        } else if s.failed > 0 {
+            tr!(
+                "batchTool – Skripte mit Fehlern",
+                "batchTool – scripts with errors"
+            )
+        } else {
+            tr!("batchTool – Skripte fertig", "batchTool – scripts done")
+        };
+        let mut d = DialogDef::new(title).width(760.0);
+        let style = if s.failed > 0 {
+            TextStyle::Danger
+        } else if s.cancelled_after.is_some() {
+            TextStyle::Warning
+        } else {
+            TextStyle::Success
+        };
         d = d.with_control(styled(
             &tr!(
-                "Die Skripte sind auf {} von {} Zeichnungen gelaufen ({:.0} s).",
-                "The scripts ran on {} of {} drawings ({:.0} s).",
-                run.next,
-                run.totals.files,
-                secs
+                "Die Skripte sind auf {} von {n} Zeichnungen gelaufen.",
+                "The scripts ran on {} of {n} drawings.",
+                s.ok
             ),
-            TextStyle::Success,
+            style,
         ));
-        d = d.with_control(text(&tr!(
-            "Ob ein Skript in einer Zeichnung etwas bewirkt hat, zeigt die Befehlszeile.",
-            "Whether a script did something in a drawing shows in the command line."
-        )));
-        drop(guard);
+        for l in &lines {
+            d = d.with_control(text(l));
+        }
+        for f in s.failures.iter().take(10) {
+            d = d.with_control(styled(f, TextStyle::Danger));
+        }
+        if let Some((l, st)) = &log_note {
+            d = d.with_control(styled(l, *st));
+        }
         notice(host, d);
     }
 
     /// `BT_RUN [settings.json]`: text, attributes and layers with saved (or
     /// given) settings, without window, in one command – for scripts. The
-    /// script tab is not run here.
+    /// script tab is not run here. Large runs may hit the time limit Open
+    /// CAD Studio sets for one command; the window splits them into steps.
     pub(crate) fn run_now(&self, host: &mut dyn HostApi, rest: &str) {
         let arg = rest.trim().trim_matches('"');
         let job = if arg.is_empty() {
@@ -491,10 +650,7 @@ impl BatchTool {
         } else {
             match Job::read(Path::new(arg)) {
                 Ok(j) => j,
-                Err(e) => {
-                    host.push_error(&e);
-                    return;
-                }
+                Err(e) => return host.push_error(&e),
             }
         };
         let job = Job {
@@ -523,7 +679,7 @@ impl BatchTool {
                 break;
             }
             let r = process_file(&plan, f, &open, now);
-            let line = r.line();
+            let line = r.line_in(&job.files.folder());
             if matches!(r.outcome, Outcome::Failed(_)) {
                 host.push_error(&line);
             } else {
@@ -559,5 +715,23 @@ fn text(t: &str) -> DialogControl {
     DialogControl::InfoText {
         text: t.to_owned(),
         align_h: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_of_a_run() {
+        assert_eq!(
+            start_lines(7, 25, true),
+            "BT_PREPARE 7\nBT_STEP 7\nBT_STEP 7\nBT_STEP 7\nBT_STEP 7\nBT_END 7"
+        );
+        assert_eq!(start_lines(7, 25, false), "BT_PREPARE 7\nBT_END 7");
+        assert_eq!(
+            script_lines(7, 10),
+            "BT_SCRIPT_PREPARE 7\nBT_SCRIPT_STEP 7\nBT_SCRIPT_END 7"
+        );
     }
 }

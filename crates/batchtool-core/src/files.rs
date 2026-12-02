@@ -134,14 +134,17 @@ impl FileOptions {
         Ok(out)
     }
 
-    /// Where the backup of `drawing` goes.
+    /// Where the backup of `drawing` goes: `Plan.dwg.bak`, with time stamp
+    /// `Plan_20261202_143022.dwg.bak`. Not `Plan.bak`: that name is the CAD
+    /// program's own backup, which every later save overwrites.
     pub fn backup_path(&self, drawing: &Path, now: chrono::NaiveDateTime) -> PathBuf {
         let dir = self.backup_dir(drawing);
         let stem = stem(drawing);
+        let ext = extension(drawing);
         if self.timestamp {
-            dir.join(format!("{stem}_{}.bak", now.format("%Y%m%d_%H%M%S")))
+            dir.join(format!("{stem}_{}.{ext}.bak", now.format("%Y%m%d_%H%M%S")))
         } else {
-            dir.join(format!("{stem}.bak"))
+            dir.join(format!("{stem}.{ext}.bak"))
         }
     }
 
@@ -164,7 +167,7 @@ impl FileOptions {
         let dir = target.parent().map(Path::to_path_buf).unwrap_or_default();
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         if self.delete_old_backups {
-            for old in earlier_backups(&dir, &stem(drawing)) {
+            for old in earlier_backups(&dir, &stem(drawing), &extension(drawing)) {
                 let _ = std::fs::remove_file(old);
             }
         }
@@ -185,10 +188,17 @@ fn stem(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Backups of the drawing `stem` in `dir`: `<stem>.bak` and
-/// `<stem>_YYYYMMDD_HHMMSS.bak` – those of other drawings stay.
-fn earlier_backups(dir: &Path, stem: &str) -> Vec<PathBuf> {
+fn extension(path: &Path) -> String {
+    path.extension()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "dwg".into())
+}
+
+/// Backups of the drawing `stem`.`ext` in `dir`: `<stem>.<ext>.bak` and
+/// `<stem>_YYYYMMDD_HHMMSS.<ext>.bak` – those of other drawings stay.
+fn earlier_backups(dir: &Path, stem: &str, ext: &str) -> Vec<PathBuf> {
     let stem_l = stem.to_lowercase();
+    let suffix = format!(".{}.bak", ext.to_lowercase());
     std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -199,7 +209,7 @@ fn earlier_backups(dir: &Path, stem: &str) -> Vec<PathBuf> {
                 .file_name()
                 .map(|n| n.to_string_lossy().to_lowercase())
                 .unwrap_or_default();
-            let Some(base) = name.strip_suffix(".bak") else {
+            let Some(base) = name.strip_suffix(&suffix) else {
                 return false;
             };
             if base == stem_l {
@@ -284,16 +294,17 @@ mod tests {
             folder: d.display().to_string(),
             ..FileOptions::default()
         };
-        assert_eq!(o.back_up(&dwg, now).unwrap(), d.join("Plan.EG.bak"));
+        assert_eq!(o.back_up(&dwg, now).unwrap(), d.join("Plan.EG.dwg.bak"));
         // A second run overwrites.
-        assert_eq!(o.back_up(&dwg, now).unwrap(), d.join("Plan.EG.bak"));
+        assert_eq!(o.back_up(&dwg, now).unwrap(), d.join("Plan.EG.dwg.bak"));
         o.timestamp = true;
         assert_eq!(
             o.back_up(&dwg, now).unwrap(),
-            d.join("Plan.EG_20261202_143022.bak")
+            d.join("Plan.EG_20261202_143022.dwg.bak")
         );
-        touch(&d.join("Plan.OG.bak"));
-        touch(&d.join("Plan.EG2.bak"));
+        touch(&d.join("Plan.OG.dwg.bak"));
+        touch(&d.join("Plan.EG2.dwg.bak"));
+        touch(&d.join("Plan.EG.bak"));
         o.delete_old_backups = true;
         let later = now + chrono::Duration::seconds(1);
         o.back_up(&dwg, later).unwrap();
@@ -306,7 +317,12 @@ mod tests {
         left.sort();
         assert_eq!(
             left,
-            ["Plan.EG2.bak", "Plan.EG_20261202_143023.bak", "Plan.OG.bak"]
+            [
+                "Plan.EG.bak",
+                "Plan.EG2.dwg.bak",
+                "Plan.EG_20261202_143023.dwg.bak",
+                "Plan.OG.dwg.bak"
+            ]
         );
         // Own folder keeps the sub-folders.
         let sub = d.join("sub/Plan.dwg");
@@ -319,7 +335,7 @@ mod tests {
         };
         assert_eq!(
             o.back_up(&sub, now).unwrap(),
-            d.join("backups/sub/Plan.bak")
+            d.join("backups/sub/Plan.dwg.bak")
         );
         let _ = std::fs::remove_dir_all(&d);
     }

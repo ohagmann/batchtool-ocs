@@ -534,8 +534,8 @@ impl MainDialog {
             check(
                 "backup",
                 tr!(
-                    "Jede Zeichnung vor dem Ändern sichern (<Name>.bak)",
-                    "Back up each drawing before it is changed (<name>.bak)"
+                    "Jede Zeichnung vor dem Ändern sichern (<Name>.dwg.bak)",
+                    "Back up each drawing before it is changed (<name>.dwg.bak)"
                 ),
                 f.backup,
             ),
@@ -550,8 +550,8 @@ impl MainDialog {
             check(
                 "timestamp",
                 tr!(
-                    "Datum und Uhrzeit im Namen (<Name>_JJJJMMTT_hhmmss.bak)",
-                    "Date and time in the name (<name>_YYYYMMDD_hhmmss.bak)"
+                    "Datum und Uhrzeit im Namen (<Name>_JJJJMMTT_hhmmss.dwg.bak)",
+                    "Date and time in the name (<name>_YYYYMMDD_hhmmss.dwg.bak)"
                 ),
                 f.timestamp,
             ),
@@ -997,8 +997,8 @@ impl MainDialog {
             check("scr_on", tr!("Skripte ausführen", "Run scripts"), s.enabled),
             styled(
                 tr!(
-                    "Open CAD Studio hat kein LISP. Skripte (.scr) sind Zeilen für die Befehlszeile; eine leere Zeile ist Enter. Je Zeichnung: öffnen, alle eingeschalteten Skripte der Reihe nach, speichern, schließen. Die Skripte laufen nach Text, Attributen und Layern, wenn die fertig sind.",
-                    "Open CAD Studio has no LISP. Scripts (.scr) are lines for the command line; a blank line is Enter. Per drawing: open, all scripts switched on in order, save, close. The scripts run after text, attributes and layers are done."
+                    "Open CAD Studio hat kein LISP. Skripte (.scr) sind Zeilen für die Befehlszeile; eine leere Zeile ist Enter. Je Zeichnung startet ein Open CAD Studio ohne Fenster: Zeichnung öffnen, alle eingeschalteten Skripte der Reihe nach, speichern, schließen. Die Skripte laufen nach Text, Attributen und Layern, nach einer Rückfrage.",
+                    "Open CAD Studio has no LISP. Scripts (.scr) are lines for the command line; a blank line is Enter. For each drawing an Open CAD Studio without window starts: open the drawing, all scripts switched on in order, save, close. The scripts run after text, attributes and layers, after a question."
                 ),
                 TextStyle::Muted,
             ),
@@ -1045,8 +1045,8 @@ impl MainDialog {
             button("scr_preview", tr!("Ablauf zeigen", "Show sequence"), None),
             styled(
                 tr!(
-                    "die Befehlszeilen für die erste Zeichnung",
-                    "the command lines for the first drawing"
+                    "die Befehlszeilen für jede Zeichnung",
+                    "the command lines for each drawing"
                 ),
                 TextStyle::Muted,
             ),
@@ -1065,10 +1065,10 @@ impl MainDialog {
         }
         c.push(styled(
             tr!(
-                "Während die Skripte laufen, öffnet und schließt Open CAD Studio Zeichnung für Zeichnung sichtbar; der Bildschirm kann dabei schnell flackern. Ein laufendes Skript lässt sich nicht anhalten.",
-                "While the scripts run, Open CAD Studio visibly opens and closes drawing after drawing; the screen may flicker quickly. A running script cannot be stopped."
+                "Ein Skript, das in einer Zeichnung einen Fehler meldet, macht sie im Protokoll rot; was es bis dahin getan hat, wird trotzdem gespeichert, wenn QSAVE folgt.",
+                "A script that reports an error in a drawing marks it red in the log; what it did up to there is still saved if QSAVE follows."
             ),
-            TextStyle::Warning,
+            TextStyle::Muted,
         ));
         c
     }
@@ -1176,25 +1176,10 @@ impl MainDialog {
                 true
             }
             "scr_preview" => {
-                let first = st
-                    .job
-                    .files
-                    .list()
-                    .ok()
-                    .and_then(|f| f.into_iter().next())
-                    .unwrap_or_else(|| PathBuf::from(tr!("<Zeichnung>.dwg", "<drawing>.dwg")));
-                self.script_preview = Some(
-                    match st.job.scripts.whole_script(&[first], |_| String::new(), "") {
-                        Ok(s) => s.lines().map(str::to_owned).collect(),
-                        Err(e) => vec![e],
-                    },
-                );
-                // The two empty lines the plugin adds are not the user's.
-                if let Some(p) = self.script_preview.as_mut() {
-                    while p.last().is_some_and(String::is_empty) {
-                        p.pop();
-                    }
-                }
+                self.script_preview = Some(match st.job.scripts.per_drawing() {
+                    Ok(s) => batchtool_core::scripts::script_lines(&s),
+                    Err(e) => vec![e],
+                });
                 true
             }
             _ => {
@@ -1367,7 +1352,14 @@ impl InteractiveCommand for MainDialog {
             return CommandStep::NeedPoint;
         }
         self.done = true;
-        CommandStep::Dispatch(crate::run::start_lines(crate::run::new_token()))
+        let st = self.shared.lock().unwrap();
+        let files = st.job.files.list().map_or(0, |f| f.len());
+        let edits = st.job.text.enabled || st.job.attributes.enabled || st.job.layers.enabled;
+        CommandStep::Dispatch(crate::run::start_lines(
+            crate::run::new_token(),
+            files,
+            edits,
+        ))
     }
 }
 

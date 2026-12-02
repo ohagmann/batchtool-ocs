@@ -171,12 +171,20 @@ impl FileReport {
         }
     }
 
-    /// The log line: `[OK] Plan.dwg - geändert | Text: …`.
-    pub fn line(&self) -> String {
+    /// The log line: `[OK] Plan.dwg - geändert | Text: …`, the drawing
+    /// named below `root` (with its sub-folder).
+    pub fn line_in(&self, root: &Path) -> String {
         let name = self
             .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
+            .strip_prefix(root)
+            .ok()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.display().to_string())
+            .or_else(|| {
+                self.path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+            })
             .unwrap_or_default();
         match &self.outcome {
             Outcome::Changed => tr!(
@@ -247,6 +255,12 @@ fn process(
             return Outcome::Skipped(tr!("Datei nicht mehr vorhanden", "file no longer there"))
         }
     };
+    if path.with_extension("dwl").exists() || path.with_extension("DWL").exists() {
+        return Outcome::Skipped(tr!(
+            "in einem CAD-Programm geöffnet (Sperrdatei .dwl daneben)",
+            "open in a CAD program (lock file .dwl next to it)"
+        ));
+    }
     if meta.permissions().readonly() {
         return Outcome::Skipped(tr!("schreibgeschützt", "read-only"));
     }
@@ -446,7 +460,7 @@ mod tests {
             reports[0].outcome,
             Outcome::Changed,
             "{}",
-            reports[0].line()
+            reports[0].line_in(&d)
         );
         assert!(matches!(reports[1].outcome, Outcome::Skipped(_)));
         assert!(matches!(reports[2].outcome, Outcome::Skipped(_)));
@@ -460,7 +474,7 @@ mod tests {
             ),
             (1, 1, 1, 1, 1)
         );
-        assert!(d.join("a.bak").is_file());
+        assert!(d.join("a.dwg.bak").is_file());
         // The written drawing has the changes.
         let a = Drawing::read(&d.join("a.dwg")).unwrap();
         assert!(a
@@ -480,7 +494,7 @@ mod tests {
         };
         let plan = job2.plan().unwrap();
         let r = process_file(&plan, &d.join("a.dwg"), &[], now());
-        assert_eq!(r.outcome, Outcome::Unchanged, "{}", r.line());
+        assert_eq!(r.outcome, Outcome::Unchanged, "{}", r.line_in(&d));
         assert_eq!(
             std::fs::metadata(d.join("a.dwg"))
                 .unwrap()

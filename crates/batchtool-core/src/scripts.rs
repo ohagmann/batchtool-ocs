@@ -1,13 +1,18 @@
 //! The script tab: command scripts (`.scr`) of Open CAD Studio, run on every
-//! drawing in the editor.
+//! drawing.
 //!
 //! Open CAD Studio has no LISP; its scripts are lines for the command line,
-//! as in other CAD programs (a blank line is Enter). batchTool writes one
-//! script for the whole run: per drawing it opens the drawing, runs the lines
-//! of every chosen script, saves and closes it. A line of the plugin after
-//! each drawing reports progress, one at the end reports the result.
+//! as in other CAD programs (a blank line is Enter). A plugin may not open,
+//! save or close drawings in the editor, so batchTool runs the scripts in a
+//! second Open CAD Studio without window (`--each`), one drawing at a time:
+//! it opens the drawing, runs the lines of every chosen script, saves (QSAVE)
+//! and closes it. Nothing flickers on the screen, every drawing gets its own
+//! result, and a run can be cancelled between two drawings.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +31,8 @@ pub struct ScriptOptions {
     pub scripts: Vec<ScriptEntry>,
     /// Save each drawing after the scripts (QSAVE).
     pub save: bool,
+    /// Seconds one drawing may take before its run is stopped.
+    pub time_limit: u64,
 }
 
 impl Default for ScriptOptions {
@@ -34,6 +41,7 @@ impl Default for ScriptOptions {
             enabled: false,
             scripts: Vec::new(),
             save: true,
+            time_limit: 300,
         }
     }
 }
@@ -63,42 +71,21 @@ impl ScriptOptions {
             })
     }
 
-    /// The lines of the chosen scripts, in order.
-    pub fn lines(&self) -> Result<Vec<String>, String> {
-        let mut out = Vec::new();
+    /// What runs on each drawing: the lines of the chosen scripts in order,
+    /// then QSAVE.
+    pub fn per_drawing(&self) -> Result<String, String> {
+        let mut out = String::new();
         for s in self.active() {
             let text = std::fs::read_to_string(&s.path).map_err(|e| format!("{}: {e}", s.path))?;
-            out.extend(script_lines(&text));
+            for l in script_lines(&text) {
+                out += &l;
+                out += "\n";
+            }
+        }
+        if self.save {
+            out += "QSAVE\n";
         }
         Ok(out)
-    }
-
-    /// The script for the whole run. `progress(i)` and `finish` are the
-    /// plugin's own command lines after drawing `i` and at the end.
-    pub fn whole_script(
-        &self,
-        files: &[PathBuf],
-        progress: impl Fn(usize) -> String,
-        finish: &str,
-    ) -> Result<String, String> {
-        let lines = self.lines()?;
-        let mut s = String::new();
-        for (i, f) in files.iter().enumerate() {
-            s += &format!("OPEN \"{}\"\n", f.display());
-            for l in &lines {
-                s += l;
-                s += "\n";
-            }
-            if self.save {
-                s += "QSAVE\n";
-            }
-            s += "CLOSE\n";
-            s += &progress(i);
-            s += "\n";
-        }
-        s += finish;
-        s += "\n";
-        Ok(s)
     }
 }
 
@@ -118,6 +105,103 @@ pub fn script_lines(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// How a script run on one drawing ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScriptRun {
+    Ok,
+    /// The lines Open CAD Studio marked as errors (or the exit code).
+    Failed(Vec<String>),
+    TimedOut,
+    Cancelled,
+}
+
+/// Run `script` on `drawing` in an Open CAD Studio without window (`exe
+/// --each script drawing`), in the folder of the drawing. `tick` is called
+/// about every 100 ms while it runs; it returns `true` to cancel.
+pub fn run_on_drawing(
+    exe: &Path,
+    script: &Path,
+    drawing: &Path,
+    limit: Duration,
+    mut tick: impl FnMut() -> bool,
+) -> Result<ScriptRun, String> {
+    let mut cmd = Command::new(exe);
+    cmd.arg("--each").arg(script).arg(drawing);
+    if let Some(dir) = drawing.parent().filter(|d| !d.as_os_str().is_empty()) {
+        cmd.current_dir(dir);
+    }
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("{}: {e}", exe.display()))?;
+    let readers: Vec<_> = [
+        child
+            .stdout
+            .take()
+            .map(|s| Box::new(s) as Box<dyn Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|s| Box::new(s) as Box<dyn Read + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|mut r| {
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = r.read_to_string(&mut s);
+            s
+        })
+    })
+    .collect();
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break Some(status);
+        }
+        if tick() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(ScriptRun::Cancelled);
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // Stopped: the readers end with the pipes, without waiting for them.
+    let Some(status) = status else {
+        return Ok(ScriptRun::TimedOut);
+    };
+    let output: String = readers.into_iter().filter_map(|r| r.join().ok()).collect();
+    let errors: Vec<String> = output
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with('✕'))
+        .map(|l| l.trim_start_matches('✕').trim().to_owned())
+        .collect();
+    if status.success() && errors.is_empty() {
+        Ok(ScriptRun::Ok)
+    } else if errors.is_empty() {
+        Ok(ScriptRun::Failed(vec![format!("exit {status}")]))
+    } else {
+        Ok(ScriptRun::Failed(errors))
+    }
+}
+
+/// The Open CAD Studio to run scripts with: `BATCHTOOL_OCS`, otherwise the
+/// program the plugin runs in (Open CAD Studio starts its plugins as itself).
+pub fn ocs_program() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("BATCHTOOL_OCS").filter(|p| !p.is_empty()) {
+        return Some(PathBuf::from(p));
+    }
+    std::env::current_exe().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,14 +214,14 @@ mod tests {
     }
 
     #[test]
-    fn whole_script_per_drawing() {
+    fn per_drawing_script() {
         let d = std::env::temp_dir().join(format!("batchtool-scr-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let a = d.join("a.scr");
         let b = d.join("b.scr");
-        std::fs::write(&a, "ZOOM E\n").unwrap();
+        std::fs::write(&a, "ZOOM E\n\n").unwrap();
         std::fs::write(&b, "LAYER\n").unwrap();
-        let o = ScriptOptions {
+        let mut o = ScriptOptions {
             enabled: true,
             scripts: vec![
                 ScriptEntry {
@@ -149,19 +233,54 @@ mod tests {
                     enabled: false,
                 },
             ],
-            save: true,
+            ..ScriptOptions::default()
         };
         assert!(o.problem().is_none());
-        let s = o
-            .whole_script(
-                &[PathBuf::from("/p/x y.dwg")],
-                |i| format!("BT_P {i}"),
-                "BT_END",
-            )
-            .unwrap();
+        assert_eq!(o.per_drawing().unwrap(), "ZOOM E\n\nQSAVE\n");
+        o.save = false;
+        o.scripts[1].enabled = true;
+        assert_eq!(o.per_drawing().unwrap(), "ZOOM E\n\nLAYER\n");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// With a stand-in program: exit code, error lines, time limit, cancel.
+    #[cfg(unix)]
+    #[test]
+    fn running_a_program_per_drawing() {
+        let d = std::env::temp_dir().join(format!("batchtool-run-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let fake = |name: &str, body: &str| {
+            let p = d.join(name);
+            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        let s = d.join("s.scr");
+        let x = d.join("x.dwg");
+        let run = |exe: &Path, limit: u64, cancel: bool| {
+            run_on_drawing(exe, &s, &x, Duration::from_millis(limit), || cancel).unwrap()
+        };
+        assert_eq!(run(&fake("ok", "echo fine"), 5000, false), ScriptRun::Ok);
         assert_eq!(
-            s,
-            "OPEN \"/p/x y.dwg\"\nZOOM E\nQSAVE\nCLOSE\nBT_P 0\nBT_END\n"
+            run(
+                &fake("bad", "echo '✕ UNGÜLTIG: Unbekannter Befehl: X'; exit 1"),
+                5000,
+                false
+            ),
+            ScriptRun::Failed(vec!["UNGÜLTIG: Unbekannter Befehl: X".into()])
+        );
+        assert!(matches!(
+            run(&fake("code", "exit 3"), 5000, false),
+            ScriptRun::Failed(_)
+        ));
+        assert_eq!(
+            run(&fake("slow", "sleep 5"), 300, false),
+            ScriptRun::TimedOut
+        );
+        assert_eq!(
+            run(&fake("slow2", "sleep 5"), 5000, true),
+            ScriptRun::Cancelled
         );
         let _ = std::fs::remove_dir_all(&d);
     }
