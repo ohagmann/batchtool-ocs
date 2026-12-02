@@ -11,6 +11,9 @@ Text, Attribute und Layer bearbeitet batchTool direkt im Zeichnungsmodell von Op
 (`opencaddocument`), ohne die Zeichnungen im Editor zu öffnen – ein paar Millisekunden je Zeichnung, kein
 Flackern. Skripte laufen je Zeichnung in einem Open CAD Studio ohne Fenster.
 
+**Handbuch:** [docs/handbuch/batchtool-handbuch.pdf](docs/handbuch/batchtool-handbuch.pdf) (Quelle `handbuch.typ`, bauen mit
+`scripts/handbuch.sh`).
+
 ## Bedienung
 
 Menüband-Reiter **batchTool** oder Befehl `BATCHTOOL` (kurz `BT`). Das Fenster hat fünf Reiter:
@@ -102,7 +105,8 @@ Zeichnungen an; `--example dump -- <zeichnung.dwg>` zeigt Texte, Attribute und L
 
 ## Lizenz
 
-GPL-3.0-only (wie die Plugin-Schnittstelle von Open CAD Studio), siehe [LICENSE](LICENSE).
+Programmcode: GPL-3.0-only (wie die Plugin-Schnittstelle von Open CAD Studio), siehe [LICENSE](LICENSE).
+Handbuch: CC BY 4.0, siehe [LICENSE-CC-BY-4.0.txt](LICENSE-CC-BY-4.0.txt).
 batchTool 2 für BricsCAD bleibt unter der Business Source License.
 
 ---
@@ -132,4 +136,6 @@ The language follows Open CAD Studio (German or English). Settings are kept in
 **Install:** Open CAD Studio v2026.48 or later. Put the plugin library and `crates/batchtool-ocs/plugin.toml` into
 `~/.config/OpenCADStudio/plugins/batchtool/` (Windows `%APPDATA%\OpenCADStudio\plugins\batchtool\`) and restart.
 
-**License:** GPL-3.0-only.
+**Manual** (German, with an English summary): [docs/handbuch/batchtool-handbuch.pdf](docs/handbuch/batchtool-handbuch.pdf).
+
+**License:** GPL-3.0-only (code), CC BY 4.0 (manual).

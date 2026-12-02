@@ -32,6 +32,7 @@ Versionen von batchTool 2 für BricsCAD (Repository `batchToolPlugin`, BSL) fort
 - Übersprungen werden die aktive Zeichnung, Zeichnungen mit `.dwl` daneben, schreibgeschützte und leere Dateien;
   Objekte auf gesperrten Layern bleiben unberührt.
 - `BT_RUN [einstellungen.json]` für Skripte.
+- Handbuch (Typst → PDF, 17 Seiten, Bilder nur aus erfundenen Zeichnungen, englische Kurzfassung), CC BY 4.0.
 
 ### Geändert gegenüber batchTool 2
 - Sicherung `<Name>.dwg.bak` (mit Zeitstempel `<Name>_JJJJMMTT_hhmmss.dwg.bak`) statt `<Name>.bak`, die jedes
