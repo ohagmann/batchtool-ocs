@@ -130,6 +130,13 @@ pub fn run_on_drawing(
     if let Some(dir) = drawing.parent().filter(|d| !d.as_os_str().is_empty()) {
         cmd.current_dir(dir);
     }
+    // No console window flashing up for each drawing.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
