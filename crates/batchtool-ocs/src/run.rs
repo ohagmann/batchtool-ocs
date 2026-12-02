@@ -62,6 +62,8 @@ struct ScriptStage {
     failed: usize,
     skipped: usize,
     backups: usize,
+    /// Drawings backed up before text/attributes/layers of this run already.
+    backed_up_before: usize,
     failures: Vec<String>,
     started: Option<Instant>,
     cancelled_after: Option<usize>,
@@ -381,7 +383,10 @@ impl BatchTool {
                     tr!(" (ohne zu speichern)", " (without saving)")
                 },
                 if run.job.files.backup {
-                    tr!("Vorher wird jede Zeichnung gesichert.", "Each drawing is backed up first.")
+                    tr!(
+                        "Was dieser Lauf noch nicht gesichert hat, wird vorher gesichert.",
+                        "What this run has not backed up yet is backed up first."
+                    )
                 } else {
                     tr!("Es wird nichts gesichert.", "Nothing is backed up.")
                 }
@@ -482,7 +487,9 @@ impl BatchTool {
             } else {
                 let mut backup_failed = None;
                 // Backed up in this run already: that backup is the state before it.
-                if run.job.files.backup && !run.backed_up.contains(&path) {
+                if run.job.files.backup && run.backed_up.contains(&path) {
+                    run.scripts.backed_up_before += 1;
+                } else if run.job.files.backup {
                     match run.job.files.back_up(&path, run.now) {
                         Ok(_) => run.scripts.backups += 1,
                         Err(e) => backup_failed = Some(e),
@@ -610,7 +617,16 @@ impl BatchTool {
         lines.push(tr!("Skripte gelaufen: {}", "Scripts done: {}", s.ok));
         lines.push(tr!("Fehler: {}", "Errors: {}", s.failed));
         lines.push(tr!("Übersprungen: {}", "Skipped: {}", s.skipped));
-        lines.push(tr!("Sicherungen: {}", "Backups: {}", s.backups));
+        lines.push(if s.backed_up_before > 0 {
+            tr!(
+                "Sicherungen: {} (dazu {} schon vor Text/Attributen/Layern gesichert)",
+                "Backups: {} (plus {} backed up before text/attributes/layers)",
+                s.backups,
+                s.backed_up_before
+            )
+        } else {
+            tr!("Sicherungen: {}", "Backups: {}", s.backups)
+        });
         lines.push(tr!("Dauer: {secs:.1} s", "Time: {secs:.1} s"));
         for l in &lines {
             host.push_info(l);

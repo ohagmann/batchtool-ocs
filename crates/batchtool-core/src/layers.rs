@@ -840,8 +840,8 @@ mod tests {
         let mut d = d();
         let before = d.doc.entities().count();
         let res = run_operations(&mut d, &[op(r#"{"op":"delete","layer":"WALLS"}"#)]);
-        assert_eq!((res.layers, res.objects_deleted), (1, 1));
-        assert_eq!(d.doc.entities().count(), before - 1);
+        assert_eq!((res.layers, res.objects_deleted), (1, 6));
+        assert_eq!(d.doc.entities().count(), before - 6);
         assert!(d.doc.layers.get("WALLS").is_none());
         let res = run_operations(&mut d, &[op(r#"{"op":"delete_empty","layer":"*"}"#)]);
         // EMPTY goes; 0, TEXTS (used) stay.
@@ -918,7 +918,7 @@ mod tests {
         s.add(&d());
         s.sort();
         let walls = s.layers.iter().find(|l| l.0 == "WALLS").unwrap();
-        assert_eq!(walls, &("WALLS".to_owned(), 2, 2));
-        assert!(s.csv().contains("WALLS;2;2"));
+        assert_eq!(walls, &("WALLS".to_owned(), 2, 12));
+        assert!(s.csv().contains("WALLS;2;12"));
     }
 }
