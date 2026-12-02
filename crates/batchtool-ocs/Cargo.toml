@@ -13,5 +13,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 batchtool-core.workspace = true
+chrono.workspace = true
 ocs_plugin_api.workspace = true
 serde_json.workspace = true

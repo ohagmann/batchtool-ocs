@@ -41,7 +41,12 @@ impl Scope {
         let model = d.doc.header.model_space_block_handle;
         let mut records: Vec<_> = d.doc.block_records.iter().collect();
         // Model space first.
-        records.sort_by_key(|r| (r.handle != model && !r.name.eq_ignore_ascii_case("*Model_Space"), r.handle.value()));
+        records.sort_by_key(|r| {
+            (
+                r.handle != model && !r.name.eq_ignore_ascii_case("*Model_Space"),
+                r.handle.value(),
+            )
+        });
         for r in records {
             let is_model = r.handle == model || r.name.eq_ignore_ascii_case("*Model_Space");
             let take = if is_model {

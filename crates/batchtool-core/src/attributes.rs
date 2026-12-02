@@ -10,7 +10,7 @@ use crate::replace::{Mode, Replacer};
 use crate::scope::{locked_layers, on_locked_layer, Scope};
 use crate::{pattern, tr};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AttributeOptions {
     pub enabled: bool,
@@ -35,25 +35,6 @@ pub struct AttributeOptions {
     pub nested: bool,
     /// Model space and layouts; block definitions are `nested`.
     pub scope: Scope,
-}
-
-impl Default for AttributeOptions {
-    fn default() -> Self {
-        AttributeOptions {
-            enabled: false,
-            blocks: String::new(),
-            tags: String::new(),
-            search: String::new(),
-            replace: String::new(),
-            case_sensitive: false,
-            whole_words: false,
-            regex: false,
-            invisible: false,
-            constant: false,
-            nested: false,
-            scope: Scope::default(),
-        }
-    }
 }
 
 fn list(text: &str) -> Vec<String> {
@@ -185,7 +166,11 @@ pub fn replace_attributes(d: &mut Drawing, o: &AttributeOptions, r: &Replacer) -
         if new.iter().all(Option::is_none) {
             continue;
         }
-        let attribute_layers: Vec<String> = ins.attributes.iter().map(|a| a.common.layer.to_lowercase()).collect();
+        let attribute_layers: Vec<String> = ins
+            .attributes
+            .iter()
+            .map(|a| a.common.layer.to_lowercase())
+            .collect();
         let fonts: Vec<_> = new
             .iter()
             .map(|n| n.as_ref().and_then(|(_, style)| d.font_of(style)))
@@ -194,7 +179,9 @@ pub fn replace_attributes(d: &mut Drawing, o: &AttributeOptions, r: &Replacer) -
             continue;
         };
         for (k, a) in ins.attributes.iter_mut().enumerate() {
-            let Some((value, _)) = new[k].take() else { continue };
+            let Some((value, _)) = new[k].take() else {
+                continue;
+            };
             if insert_locked || locked.contains(&attribute_layers[k]) {
                 result.locked += 1;
                 continue;
@@ -214,7 +201,12 @@ pub fn replace_attributes(d: &mut Drawing, o: &AttributeOptions, r: &Replacer) -
 
 /// Constant attributes are no part of a reference; their value is the
 /// definition's. Change it in the definitions of the blocks found.
-fn replace_constant_definitions(d: &mut Drawing, blocks: &[String], tags: &[String], r: &Replacer) -> usize {
+fn replace_constant_definitions(
+    d: &mut Drawing,
+    blocks: &[String],
+    tags: &[String],
+    r: &Replacer,
+) -> usize {
     let mut handles = Vec::new();
     for name in blocks {
         if let Some(rec) = d.doc.block_records.get(name) {
@@ -253,7 +245,11 @@ mod tests {
                 EntityType::Insert(i) => Some(i),
                 _ => None,
             })
-            .flat_map(|i| i.attributes.iter().map(|a| (a.tag.clone(), a.value.clone())))
+            .flat_map(|i| {
+                i.attributes
+                    .iter()
+                    .map(|a| (a.tag.clone(), a.value.clone()))
+            })
             .collect()
     }
 
@@ -271,7 +267,14 @@ mod tests {
             ..AttributeOptions::default()
         };
         let res = run(&mut d, &o);
-        assert_eq!(res, AttributeResult { changed: 1, attributes: 3, ..AttributeResult::default() });
+        assert_eq!(
+            res,
+            AttributeResult {
+                changed: 1,
+                attributes: 3,
+                ..AttributeResult::default()
+            }
+        );
         assert_eq!(values(&d)[0], ("PROJECT".into(), "New".into()));
     }
 
@@ -306,7 +309,10 @@ mod tests {
         sample::add_block(&mut d.doc, "FRAME", &[]);
         let frame = d.doc.block_records.get("FRAME").unwrap().handle;
         let mut ins = document::entities::Insert::new("TITLE", Vector3::ZERO);
-        ins.attributes.push(document::entities::AttributeEntity::simple("PROJECT", "Inner"));
+        ins.attributes
+            .push(document::entities::AttributeEntity::simple(
+                "PROJECT", "Inner",
+            ));
         ins.common.owner_handle = frame;
         d.doc.add_entity(EntityType::Insert(ins)).unwrap();
         let mut o = AttributeOptions {
@@ -339,7 +345,9 @@ mod tests {
             .doc
             .entities()
             .find_map(|e| match e {
-                EntityType::AttributeDefinition(a) if a.tag == "FIRM" => Some(a.default_value.clone()),
+                EntityType::AttributeDefinition(a) if a.tag == "FIRM" => {
+                    Some(a.default_value.clone())
+                }
                 _ => None,
             })
             .unwrap();

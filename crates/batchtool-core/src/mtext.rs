@@ -128,7 +128,10 @@ fn escape(text: &str) -> String {
 
 /// The value with `replace` applied to every text run; `None` when nothing
 /// changed. `replace` returns `None` for an unchanged run.
-pub fn replace_runs(value: &str, mut replace: impl FnMut(&str) -> Option<String>) -> Option<String> {
+pub fn replace_runs(
+    value: &str,
+    mut replace: impl FnMut(&str) -> Option<String>,
+) -> Option<String> {
     let mut changed = false;
     let mut out = String::with_capacity(value.len());
     for p in pieces(value) {
@@ -152,7 +155,7 @@ pub fn plain(value: &str) -> String {
     let mut out = String::new();
     for p in pieces(value) {
         match p {
-            Piece::Code(c) if c == "\\P" => out.push('\n'),
+            Piece::Code("\\P") => out.push('\n'),
             Piece::Code(_) => {}
             Piece::Text(_, t) => out.push_str(&t),
         }
@@ -171,12 +174,11 @@ mod tests {
     #[test]
     fn codes_stay_and_text_is_replaced() {
         let v = r"Plan {\fArial|b1;Room} overview\Pplace";
+        assert_eq!(plain(v), "Plan Room overview\nplace");
         assert_eq!(
-            plain(v),
-            "Plan Room overview\nplace"
-        );
-        assert_eq!(
-            replace_runs(v, |t| t.contains("Room").then(|| t.replace("Room", "Space"))),
+            replace_runs(v, |t| t
+                .contains("Room")
+                .then(|| t.replace("Room", "Space"))),
             Some(r"Plan {\fArial|b1;Space} overview\Pplace".into())
         );
         // The P of \P is a code, not text.

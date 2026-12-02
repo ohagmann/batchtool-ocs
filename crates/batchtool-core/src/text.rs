@@ -80,10 +80,16 @@ impl TextOptions {
             ));
         }
         if !(self.single_line || self.multi_line || self.dimensions || self.leaders) {
-            return Some(tr!("Text: keine Textart gewählt.", "Text: no kind of text chosen."));
+            return Some(tr!(
+                "Text: keine Textart gewählt.",
+                "Text: no kind of text chosen."
+            ));
         }
         if self.scope.is_empty() {
-            return Some(tr!("Text: kein Bereich gewählt.", "Text: no part of the drawing chosen."));
+            return Some(tr!(
+                "Text: kein Bereich gewählt.",
+                "Text: no part of the drawing chosen."
+            ));
         }
         self.replacer().err()
     }
@@ -135,11 +141,15 @@ pub fn replace_texts(d: &mut Drawing, o: &TextOptions, r: &Replacer) -> TextResu
     let mut result = TextResult::default();
     let locked = locked_layers(d);
     for h in o.scope.entities(d) {
-        let Some(e) = d.doc.get_entity(h) else { continue };
+        let Some(e) = d.doc.get_entity(h) else {
+            continue;
+        };
         // The new value, and for TEXT its style (to realign it).
         let (new, style): (Option<String>, Option<String>) = match e {
             EntityType::Text(t) if o.single_line => (r.apply(&t.value), Some(t.style.clone())),
-            EntityType::MText(m) if o.multi_line => (mtext::replace_runs(&m.value, |t| r.apply(t)), None),
+            EntityType::MText(m) if o.multi_line => {
+                (mtext::replace_runs(&m.value, |t| r.apply(t)), None)
+            }
             EntityType::Dimension(dim) if o.dimensions => {
                 let b = dim.base();
                 // Only text written over the measurement; `<>` (the
@@ -147,7 +157,10 @@ pub fn replace_texts(d: &mut Drawing, o: &TextOptions, r: &Replacer) -> TextResu
                 if b.text.is_empty() || b.text == "<>" {
                     continue;
                 }
-                (mtext::replace_runs(&b.text, |t| replace_keep_measurement(r, t)), None)
+                (
+                    mtext::replace_runs(&b.text, |t| replace_keep_measurement(r, t)),
+                    None,
+                )
             }
             EntityType::MultiLeader(ml) if o.leaders => match ml.text() {
                 Some(t) => (mtext::replace_runs(t, |t| r.apply(t)), None),
@@ -227,10 +240,21 @@ mod tests {
             ..TextOptions::default()
         };
         let res = replace_texts(&mut d, &o, &o.replacer().unwrap());
-        assert_eq!(res, TextResult { changed: 3, texts: 3, ..TextResult::default() });
+        assert_eq!(
+            res,
+            TextResult {
+                changed: 3,
+                texts: 3,
+                ..TextResult::default()
+            }
+        );
         assert_eq!(
             values(&d),
-            ["Space 101", "Space 102 and Space 103", r"Plan {\fArial|b1;Space} overview"]
+            [
+                "Space 101",
+                "Space 102 and Space 103",
+                r"Plan {\fArial|b1;Space} overview"
+            ]
         );
     }
 
@@ -247,7 +271,15 @@ mod tests {
         };
         d.doc.layers.get_mut("TEXTS").unwrap().flags.locked = true;
         let res = replace_texts(&mut d, &o, &o.replacer().unwrap());
-        assert_eq!(res, TextResult { changed: 0, texts: 2, locked: 2, unplaced: 0 });
+        assert_eq!(
+            res,
+            TextResult {
+                changed: 0,
+                texts: 2,
+                locked: 2,
+                unplaced: 0
+            }
+        );
         d.doc.layers.get_mut("TEXTS").unwrap().flags.locked = false;
         // A text in a block definition is only found with that scope.
         let block = d.doc.block_records.get("TITLE").unwrap().handle;
@@ -259,29 +291,53 @@ mod tests {
         let res = replace_texts(&mut d, &o, &o.replacer().unwrap());
         assert_eq!(res.changed, 2);
         let o = TextOptions {
-            scope: Scope { model_space: false, layouts: false, block_definitions: true },
+            scope: Scope {
+                model_space: false,
+                layouts: false,
+                block_definitions: true,
+            },
             ..o
         };
         let res = replace_texts(&mut d, &o, &o.replacer().unwrap());
-        assert_eq!(res, TextResult { changed: 1, texts: 1, ..TextResult::default() });
+        assert_eq!(
+            res,
+            TextResult {
+                changed: 1,
+                texts: 1,
+                ..TextResult::default()
+            }
+        );
         assert!(values(&d).contains(&"X in block".to_owned()));
     }
 
     #[test]
     fn dimension_text_keeps_the_measurement() {
         let r = Replacer::new(&[("ca.".into(), "approx.".into())], Mode::default()).unwrap();
-        assert_eq!(replace_keep_measurement(&r, "ca. <> mm"), Some("approx. <> mm".into()));
+        assert_eq!(
+            replace_keep_measurement(&r, "ca. <> mm"),
+            Some("approx. <> mm".into())
+        );
         assert_eq!(replace_keep_measurement(&r, "<>"), None);
     }
 
     #[test]
     fn options_report_their_problems() {
         assert!(TextOptions::default().problem().is_some());
-        let o = TextOptions { search: "a".into(), ..TextOptions::default() };
+        let o = TextOptions {
+            search: "a".into(),
+            ..TextOptions::default()
+        };
         assert!(o.problem().is_none());
-        let o = TextOptions { search: "(".into(), regex: true, ..TextOptions::default() };
+        let o = TextOptions {
+            search: "(".into(),
+            regex: true,
+            ..TextOptions::default()
+        };
         assert!(o.problem().is_some());
-        let o = TextOptions { table: vec![("x".into(), "".into())], ..TextOptions::default() };
+        let o = TextOptions {
+            table: vec![("x".into(), "".into())],
+            ..TextOptions::default()
+        };
         assert!(o.problem().is_none());
     }
 }

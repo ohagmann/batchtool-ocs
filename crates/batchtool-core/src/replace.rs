@@ -175,7 +175,10 @@ impl Rule {
 }
 
 fn next_char(text: &str, i: usize) -> usize {
-    text[i..].chars().next().map_or(text.len() + 1, |c| i + c.len_utf8())
+    text[i..]
+        .chars()
+        .next()
+        .map_or(text.len() + 1, |c| i + c.len_utf8())
 }
 
 fn is_word_char(c: char) -> bool {
@@ -257,9 +260,19 @@ mod tests {
     #[test]
     fn plain_ignores_case_by_default_and_replaces_all() {
         let x = r("room", "Space", Mode::default());
-        assert_eq!(x.apply("Room 1, ROOM 2, room"), Some("Space 1, Space 2, Space".into()));
+        assert_eq!(
+            x.apply("Room 1, ROOM 2, room"),
+            Some("Space 1, Space 2, Space".into())
+        );
         assert_eq!(x.apply("Hall"), None);
-        let x = r("room", "Space", Mode { case_sensitive: true, ..Mode::default() });
+        let x = r(
+            "room",
+            "Space",
+            Mode {
+                case_sensitive: true,
+                ..Mode::default()
+            },
+        );
         assert_eq!(x.apply("Room room"), Some("Room Space".into()));
     }
 
@@ -271,17 +284,29 @@ mod tests {
 
     #[test]
     fn whole_words_know_umlauts_and_signs() {
-        let m = Mode { whole_words: true, ..Mode::default() };
-        assert_eq!(r("Raum", "X", m).apply("Raum Räume Raum1 Raum."), Some("X Räume Raum1 X.".into()));
+        let m = Mode {
+            whole_words: true,
+            ..Mode::default()
+        };
+        assert_eq!(
+            r("Raum", "X", m).apply("Raum Räume Raum1 Raum."),
+            Some("X Räume Raum1 X.".into())
+        );
         assert_eq!(r("ume", "X", m).apply("Räume"), None);
-        assert_eq!(r("-01", "-02", m).apply("RLT-01 RLT-011"), Some("RLT-02 RLT-011".into()));
+        assert_eq!(
+            r("-01", "-02", m).apply("RLT-01 RLT-011"),
+            Some("RLT-02 RLT-011".into())
+        );
         // A rejected occurrence does not hide the next one.
         assert_eq!(r("ab", "X", m).apply("aab ab"), Some("aab X".into()));
     }
 
     #[test]
     fn regex_with_back_references_like_batchtool_2() {
-        let m = Mode { regex: true, ..Mode::default() };
+        let m = Mode {
+            regex: true,
+            ..Mode::default()
+        };
         assert_eq!(
             r(r"(\w+)-(\d+)", r"\2_\1", m).apply("RLT-01 und WRG-2"),
             Some("01_RLT und 2_WRG".into())
@@ -296,8 +321,15 @@ mod tests {
     #[test]
     fn pairs_are_chained_and_empty_searches_left_out() {
         let x = Replacer::new(
-            &[("A".into(), "B".into()), ("".into(), "Z".into()), ("B".into(), "C".into())],
-            Mode { case_sensitive: true, ..Mode::default() },
+            &[
+                ("A".into(), "B".into()),
+                ("".into(), "Z".into()),
+                ("B".into(), "C".into()),
+            ],
+            Mode {
+                case_sensitive: true,
+                ..Mode::default()
+            },
         )
         .unwrap();
         assert_eq!(x.apply("A"), Some("C".into()));
@@ -314,7 +346,10 @@ mod tests {
 
     #[test]
     fn empty_regex_matches_do_not_loop() {
-        let m = Mode { regex: true, ..Mode::default() };
+        let m = Mode {
+            regex: true,
+            ..Mode::default()
+        };
         assert_eq!(r("x*", "-", m).apply("ab"), Some("-a-b-".into()));
     }
 }

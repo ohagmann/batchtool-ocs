@@ -205,10 +205,7 @@ pub fn load_with_style(file: &str, flags: i32) -> Option<Arc<Font>> {
 /// fonts and files that are not installed here.
 pub fn load(file: &str) -> Option<Arc<Font>> {
     static LOADED: OnceLock<Mutex<HashMap<String, Option<Arc<Font>>>>> = OnceLock::new();
-    let name = Path::new(file.trim())
-        .file_name()?
-        .to_str()?
-        .to_lowercase();
+    let name = Path::new(file.trim()).file_name()?.to_str()?.to_lowercase();
     let name = if Path::new(&name).extension().is_none() {
         format!("{name}.ttf")
     } else {

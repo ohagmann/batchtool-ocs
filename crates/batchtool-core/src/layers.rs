@@ -60,7 +60,9 @@ impl LayerColor {
     pub fn label(self) -> String {
         match self {
             LayerColor::Index(i) => match STANDARD_COLORS.iter().find(|(n, _, _)| *n == i) {
-                Some((_, de, en)) => format!("{} ({i})", if crate::i18n::german() { de } else { en }),
+                Some((_, de, en)) => {
+                    format!("{} ({i})", if crate::i18n::german() { de } else { en })
+                }
                 None => tr!("Farbe {i}", "Colour {i}"),
             },
             LayerColor::Rgb(r, g, b) => format!("RGB {r},{g},{b}"),
@@ -86,22 +88,54 @@ const STANDARD_COLORS: &[(u8, &str, &str)] = &[
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum LayerOperation {
     /// A new layer; an existing one stays as it is.
-    Create { name: String, color: Option<LayerColor> },
+    Create {
+        name: String,
+        color: Option<LayerColor>,
+    },
     /// Delete layers and the objects on them in model space and the layouts.
-    Delete { layer: String },
+    Delete {
+        layer: String,
+    },
     /// Delete layers nothing uses.
-    DeleteEmpty { layer: String },
+    DeleteEmpty {
+        layer: String,
+    },
     /// A new name for one layer.
-    Rename { layer: String, new_name: String },
+    Rename {
+        layer: String,
+        new_name: String,
+    },
     /// Replace a part of the names of the matching layers.
-    RenameReplace { layer: String, search: String, replace: String },
-    Color { layer: String, color: LayerColor },
-    Freeze { layer: String, freeze: bool },
-    On { layer: String, on: bool },
-    Lock { layer: String, lock: bool },
-    Linetype { layer: String, linetype: String },
+    RenameReplace {
+        layer: String,
+        search: String,
+        replace: String,
+    },
+    Color {
+        layer: String,
+        color: LayerColor,
+    },
+    Freeze {
+        layer: String,
+        freeze: bool,
+    },
+    On {
+        layer: String,
+        on: bool,
+    },
+    Lock {
+        layer: String,
+        lock: bool,
+    },
+    Linetype {
+        layer: String,
+        linetype: String,
+    },
     /// 0 (opaque) to 90 per cent.
-    Transparency { layer: String, percent: u8 },
+    Transparency {
+        layer: String,
+        percent: u8,
+    },
 }
 
 impl LayerOperation {
@@ -109,36 +143,71 @@ impl LayerOperation {
     pub fn describe(&self) -> String {
         match self {
             LayerOperation::Create { name, color } => match color {
-                Some(c) => tr!("Layer anlegen: {name} [{}]", "Create layer: {name} [{}]", c.label()),
+                Some(c) => tr!(
+                    "Layer anlegen: {name} [{}]",
+                    "Create layer: {name} [{}]",
+                    c.label()
+                ),
                 None => tr!("Layer anlegen: {name}", "Create layer: {name}"),
             },
             LayerOperation::Delete { layer } => {
-                tr!("Layer löschen (mit Objekten): {layer}", "Delete layer (with objects): {layer}")
+                tr!(
+                    "Layer löschen (mit Objekten): {layer}",
+                    "Delete layer (with objects): {layer}"
+                )
             }
             LayerOperation::DeleteEmpty { layer } => {
-                tr!("Leere Layer löschen: {layer}", "Delete empty layers: {layer}")
+                tr!(
+                    "Leere Layer löschen: {layer}",
+                    "Delete empty layers: {layer}"
+                )
             }
             LayerOperation::Rename { layer, new_name } => {
-                tr!("Umbenennen: {layer} → {new_name}", "Rename: {layer} → {new_name}")
+                tr!(
+                    "Umbenennen: {layer} → {new_name}",
+                    "Rename: {layer} → {new_name}"
+                )
             }
-            LayerOperation::RenameReplace { layer, search, replace } => tr!(
+            LayerOperation::RenameReplace {
+                layer,
+                search,
+                replace,
+            } => tr!(
                 "Im Namen ersetzen: {layer}: „{search}“ → „{replace}“",
                 "Replace in name: {layer}: \"{search}\" → \"{replace}\""
             ),
             LayerOperation::Color { layer, color } => {
                 tr!("Farbe: {layer} → {}", "Colour: {layer} → {}", color.label())
             }
-            LayerOperation::Freeze { layer, freeze: true } => tr!("Frieren: {layer}", "Freeze: {layer}"),
-            LayerOperation::Freeze { layer, freeze: false } => tr!("Tauen: {layer}", "Thaw: {layer}"),
-            LayerOperation::On { layer, on: true } => tr!("Einschalten: {layer}", "Turn on: {layer}"),
-            LayerOperation::On { layer, on: false } => tr!("Ausschalten: {layer}", "Turn off: {layer}"),
+            LayerOperation::Freeze {
+                layer,
+                freeze: true,
+            } => tr!("Frieren: {layer}", "Freeze: {layer}"),
+            LayerOperation::Freeze {
+                layer,
+                freeze: false,
+            } => tr!("Tauen: {layer}", "Thaw: {layer}"),
+            LayerOperation::On { layer, on: true } => {
+                tr!("Einschalten: {layer}", "Turn on: {layer}")
+            }
+            LayerOperation::On { layer, on: false } => {
+                tr!("Ausschalten: {layer}", "Turn off: {layer}")
+            }
             LayerOperation::Lock { layer, lock: true } => tr!("Sperren: {layer}", "Lock: {layer}"),
-            LayerOperation::Lock { layer, lock: false } => tr!("Entsperren: {layer}", "Unlock: {layer}"),
+            LayerOperation::Lock { layer, lock: false } => {
+                tr!("Entsperren: {layer}", "Unlock: {layer}")
+            }
             LayerOperation::Linetype { layer, linetype } => {
-                tr!("Linientyp: {layer} → {linetype}", "Linetype: {layer} → {linetype}")
+                tr!(
+                    "Linientyp: {layer} → {linetype}",
+                    "Linetype: {layer} → {linetype}"
+                )
             }
             LayerOperation::Transparency { layer, percent } => {
-                tr!("Transparenz: {layer} → {percent} %", "Transparency: {layer} → {percent} %")
+                tr!(
+                    "Transparenz: {layer} → {percent} %",
+                    "Transparency: {layer} → {percent} %"
+                )
             }
         }
     }
@@ -147,14 +216,18 @@ impl LayerOperation {
     pub fn problem(&self) -> Option<String> {
         let empty = |s: &str| s.trim().is_empty();
         match self {
-            LayerOperation::Create { name, .. } if empty(name) || pattern::has_wildcards(name) => Some(tr!(
-                "Layer anlegen: bitte einen Namen ohne * und ? angeben.",
-                "Create layer: please give a name without * and ?."
-            )),
-            LayerOperation::Rename { layer, new_name } if empty(layer) || empty(new_name) => Some(tr!(
-                "Umbenennen: alter und neuer Name nötig.",
-                "Rename: old and new name needed."
-            )),
+            LayerOperation::Create { name, .. } if empty(name) || pattern::has_wildcards(name) => {
+                Some(tr!(
+                    "Layer anlegen: bitte einen Namen ohne * und ? angeben.",
+                    "Create layer: please give a name without * and ?."
+                ))
+            }
+            LayerOperation::Rename { layer, new_name } if empty(layer) || empty(new_name) => {
+                Some(tr!(
+                    "Umbenennen: alter und neuer Name nötig.",
+                    "Rename: old and new name needed."
+                ))
+            }
             LayerOperation::Rename { layer, new_name }
                 if pattern::has_wildcards(layer) || pattern::has_wildcards(new_name) =>
             {
@@ -208,7 +281,10 @@ pub struct LayerOptions {
 impl LayerOptions {
     pub fn problem(&self) -> Option<String> {
         if self.operations.is_empty() {
-            return Some(tr!("Layer: keine Operation in der Liste.", "Layers: no operation in the list."));
+            return Some(tr!(
+                "Layer: keine Operation in der Liste.",
+                "Layers: no operation in the list."
+            ));
         }
         self.operations.iter().find_map(LayerOperation::problem)
     }
@@ -231,9 +307,17 @@ impl LayerResult {
     }
 
     pub fn note(&self) -> String {
-        let mut s = tr!(" | Layer: {} geändert", " | Layers: {} changed", self.layers);
+        let mut s = tr!(
+            " | Layer: {} geändert",
+            " | Layers: {} changed",
+            self.layers
+        );
         if self.objects_deleted > 0 {
-            s += &tr!(", {} Objekte gelöscht", ", {} objects deleted", self.objects_deleted);
+            s += &tr!(
+                ", {} Objekte gelöscht",
+                ", {} objects deleted",
+                self.objects_deleted
+            );
         }
         for n in &self.notes {
             s += "; ";
@@ -306,12 +390,18 @@ fn run(d: &mut Drawing, op: &LayerOperation, res: &mut LayerResult) {
         }
         LayerOperation::Rename { new_name, .. } => {
             let new_name = new_name.trim();
-            let Some(layer) = d.doc.layers.get(&pattern) else { return };
+            let Some(layer) = d.doc.layers.get(&pattern) else {
+                return;
+            };
             if protected(layer) {
                 res.notes.push(protected_note(&layer.name));
                 return;
             }
-            if d.doc.layers.get(new_name).is_some_and(|l| !l.name.eq_ignore_ascii_case(&pattern)) {
+            if d.doc
+                .layers
+                .get(new_name)
+                .is_some_and(|l| !l.name.eq_ignore_ascii_case(&pattern))
+            {
                 res.notes.push(tr!(
                     "{pattern} nicht umbenannt: {new_name} gibt es schon",
                     "{pattern} not renamed: {new_name} exists already"
@@ -326,9 +416,13 @@ fn run(d: &mut Drawing, op: &LayerOperation, res: &mut LayerResult) {
                 )),
             }
         }
-        LayerOperation::RenameReplace { search, replace, .. } => {
+        LayerOperation::RenameReplace {
+            search, replace, ..
+        } => {
             for name in matching(d, &pattern) {
-                let Some(layer) = d.doc.layers.get(&name) else { continue };
+                let Some(layer) = d.doc.layers.get(&name) else {
+                    continue;
+                };
                 if protected(layer) {
                     continue;
                 }
@@ -345,7 +439,10 @@ fn run(d: &mut Drawing, op: &LayerOperation, res: &mut LayerResult) {
                 }
                 match d.doc.rename_layer(&name, &new_name) {
                     Ok(_) => res.layers += 1,
-                    Err(e) => res.notes.push(tr!("{name} nicht umbenannt: {e}", "{name} not renamed: {e}")),
+                    Err(e) => res.notes.push(tr!(
+                        "{name} nicht umbenannt: {e}",
+                        "{name} not renamed: {e}"
+                    )),
                 }
             }
         }
@@ -420,11 +517,19 @@ fn run(d: &mut Drawing, op: &LayerOperation, res: &mut LayerResult) {
 }
 
 fn protected_note(name: &str) -> String {
-    tr!("Layer {name} bleibt unverändert", "layer {name} is left as it is")
+    tr!(
+        "Layer {name} bleibt unverändert",
+        "layer {name} is left as it is"
+    )
 }
 
 /// Change the matching layers; `f` returns whether it changed something.
-fn change(d: &mut Drawing, pattern: &str, res: &mut LayerResult, mut f: impl FnMut(&mut Layer) -> bool) {
+fn change(
+    d: &mut Drawing,
+    pattern: &str,
+    res: &mut LayerResult,
+    mut f: impl FnMut(&mut Layer) -> bool,
+) {
     for name in matching(d, pattern) {
         if let Some(l) = d.doc.layers.get_mut(&name) {
             if l.name.contains('|') || l.flags.xref_dependent {
@@ -475,7 +580,9 @@ fn used_layers(d: &Drawing) -> HashSet<String> {
 /// and the layouts. A layer that is still used in a block definition (or by
 /// an attribute) is kept: deleting it would leave objects without a layer.
 fn delete(d: &mut Drawing, name: &str, objects: bool, res: &mut LayerResult) {
-    let Some(layer) = d.doc.layers.get(name) else { return };
+    let Some(layer) = d.doc.layers.get(name) else {
+        return;
+    };
     if protected(layer) {
         if objects {
             res.notes.push(protected_note(&layer.name));
@@ -551,13 +658,41 @@ fn used_layers_without_current(d: &Drawing) -> HashSet<String> {
 /// (metric, as in the linetype file of Open CAD Studio).
 const STANDARD_LINETYPES: &[(&str, &str, &[f64])] = &[
     ("Continuous", "Solid line", &[]),
-    ("Dashed", "Dashed __ __ __ __ __ __ __ __ __ __ __ __ __ _", &[12.7, -6.35]),
-    ("Hidden", "Hidden __ __ __ __ __ __ __ __ __ __ __ __ __ __", &[6.35, -3.175]),
-    ("Center", "Center ____ _ ____ _ ____ _ ____ _ ____ _ ____", &[31.75, -6.35, 6.35, -6.35]),
-    ("Phantom", "Phantom ______  __  __  ______  __  __  ______", &[31.75, -6.35, 6.35, -6.35, 6.35, -6.35]),
-    ("Dot", "Dot . . . . . . . . . . . . . . . . . . . . . . . .", &[0.0, -6.35]),
-    ("DashDot", "Dash dot __ . __ . __ . __ . __ . __ . __ . __", &[12.7, -6.35, 0.0, -6.35]),
-    ("Border", "Border __ __ . __ __ . __ __ . __ __ . __ __ .", &[12.7, -6.35, 12.7, -6.35, 0.0, -6.35]),
+    (
+        "Dashed",
+        "Dashed __ __ __ __ __ __ __ __ __ __ __ __ __ _",
+        &[12.7, -6.35],
+    ),
+    (
+        "Hidden",
+        "Hidden __ __ __ __ __ __ __ __ __ __ __ __ __ __",
+        &[6.35, -3.175],
+    ),
+    (
+        "Center",
+        "Center ____ _ ____ _ ____ _ ____ _ ____ _ ____",
+        &[31.75, -6.35, 6.35, -6.35],
+    ),
+    (
+        "Phantom",
+        "Phantom ______  __  __  ______  __  __  ______",
+        &[31.75, -6.35, 6.35, -6.35, 6.35, -6.35],
+    ),
+    (
+        "Dot",
+        "Dot . . . . . . . . . . . . . . . . . . . . . . . .",
+        &[0.0, -6.35],
+    ),
+    (
+        "DashDot",
+        "Dash dot __ . __ . __ . __ . __ . __ . __ . __",
+        &[12.7, -6.35, 0.0, -6.35],
+    ),
+    (
+        "Border",
+        "Border __ __ . __ __ . __ __ . __ __ . __ __ .",
+        &[12.7, -6.35, 12.7, -6.35, 0.0, -6.35],
+    ),
 ];
 
 /// Names of the standard linetypes, for the dialog.
@@ -568,7 +703,12 @@ pub fn standard_linetypes() -> Vec<&'static str> {
 /// The name of the linetype in the drawing; a missing standard linetype is
 /// added. `None` when the drawing lacks it and it is no standard one.
 fn ensure_linetype(d: &mut Drawing, name: &str) -> Option<String> {
-    if let Some(lt) = d.doc.line_types.iter().find(|l| l.name.eq_ignore_ascii_case(name)) {
+    if let Some(lt) = d
+        .doc
+        .line_types
+        .iter()
+        .find(|l| l.name.eq_ignore_ascii_case(name))
+    {
         return Some(lt.name.clone());
     }
     let (std_name, description, pattern) = STANDARD_LINETYPES
@@ -609,7 +749,11 @@ impl LayerScan {
         }
         for l in d.doc.layers.iter() {
             let n = counts.get(&l.name.to_lowercase()).copied().unwrap_or(0);
-            match self.layers.iter_mut().find(|(name, _, _)| name.eq_ignore_ascii_case(&l.name)) {
+            match self
+                .layers
+                .iter_mut()
+                .find(|(name, _, _)| name.eq_ignore_ascii_case(&l.name))
+            {
                 Some(entry) => {
                     entry.1 += 1;
                     entry.2 += n;
@@ -620,7 +764,11 @@ impl LayerScan {
     }
 
     pub fn sort(&mut self) {
-        self.layers.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()).then(a.0.cmp(&b.0)));
+        self.layers.sort_by(|a, b| {
+            a.0.to_lowercase()
+                .cmp(&b.0.to_lowercase())
+                .then(a.0.cmp(&b.0))
+        });
     }
 
     /// As CSV with `;` (opens in spreadsheet programs as columns).
@@ -656,7 +804,10 @@ mod tests {
         assert_eq!(LayerColor::parse("1"), Some(LayerColor::Index(1)));
         assert_eq!(LayerColor::parse("Red (1)"), Some(LayerColor::Index(1)));
         assert_eq!(LayerColor::parse("rot"), Some(LayerColor::Index(1)));
-        assert_eq!(LayerColor::parse("255, 128,0"), Some(LayerColor::Rgb(255, 128, 0)));
+        assert_eq!(
+            LayerColor::parse("255, 128,0"),
+            Some(LayerColor::Rgb(255, 128, 0))
+        );
         assert_eq!(LayerColor::parse("256"), None);
         assert_eq!(LayerColor::parse("lila"), None);
     }
@@ -735,16 +886,29 @@ mod tests {
         assert_eq!(res.notes.len(), 1, "{res:?}"); // FANCY
         assert_eq!(d.doc.layers.get("WALLZ").unwrap().line_type, "Dashed");
         assert!(d.doc.line_types.iter().any(|l| l.name == "Dashed"));
-        assert_eq!(d.doc.layers.get("TEXTZ").unwrap().transparency, Transparency::Explicit(128));
+        assert_eq!(
+            d.doc.layers.get("TEXTZ").unwrap().transparency,
+            Transparency::Explicit(128)
+        );
     }
 
     #[test]
     fn problems_of_operations() {
-        assert!(op(r#"{"op":"create","name":"A*","color":null}"#).problem().is_some());
-        assert!(op(r#"{"op":"rename","layer":"A*","new_name":"B"}"#).problem().is_some());
-        assert!(op(r#"{"op":"transparency","layer":"A","percent":95}"#).problem().is_some());
-        assert!(op(r#"{"op":"freeze","layer":"","freeze":true}"#).problem().is_some());
-        assert!(op(r#"{"op":"freeze","layer":"A","freeze":true}"#).problem().is_none());
+        assert!(op(r#"{"op":"create","name":"A*","color":null}"#)
+            .problem()
+            .is_some());
+        assert!(op(r#"{"op":"rename","layer":"A*","new_name":"B"}"#)
+            .problem()
+            .is_some());
+        assert!(op(r#"{"op":"transparency","layer":"A","percent":95}"#)
+            .problem()
+            .is_some());
+        assert!(op(r#"{"op":"freeze","layer":"","freeze":true}"#)
+            .problem()
+            .is_some());
+        assert!(op(r#"{"op":"freeze","layer":"A","freeze":true}"#)
+            .problem()
+            .is_none());
     }
 
     #[test]

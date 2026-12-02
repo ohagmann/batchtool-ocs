@@ -115,7 +115,14 @@ fn share(horizontal: u8) -> Option<f64> {
 /// Insertion point from alignment point, rotation and text box (left edge
 /// `left` ≤ 0, right edge `width`, both in drawing units): along the baseline
 /// new, across it (depends only on font and height) as stored.
-fn insertion_point(p: Vector3, q: Vector3, rotation: f64, share: f64, left: f64, width: f64) -> Vector3 {
+fn insertion_point(
+    p: Vector3,
+    q: Vector3,
+    rotation: f64,
+    share: f64,
+    left: f64,
+    width: f64,
+) -> Vector3 {
     let (sin, cos) = rotation.sin_cos();
     let across = -(p.x - q.x) * sin + (p.y - q.y) * cos;
     let along = -(share * width + (1.0 - share) * left);

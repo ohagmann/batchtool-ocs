@@ -92,6 +92,7 @@ name = "batchtool-ocs"
 version = "3.0.0"
 dependencies = [
  "batchtool-core",
+ "chrono",
  "ocs_plugin_api",
  "serde_json",
 ]
