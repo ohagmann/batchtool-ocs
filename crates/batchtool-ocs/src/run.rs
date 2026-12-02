@@ -112,6 +112,8 @@ struct Progress {
     percent: Option<u8>,
     line_at: Option<Instant>,
     cancelled: bool,
+    /// "Cancelling after this drawing" is shown.
+    cancel_told: bool,
 }
 
 impl Progress {
@@ -495,6 +497,8 @@ impl BatchTool {
                 } else {
                     let mut last_alive = Instant::now();
                     let progress = &mut run.progress;
+                    // Cancelling waits for this drawing: stopping Open CAD
+                    // Studio in the middle of QSAVE could leave half a file.
                     let outcome = run_on_drawing(
                         &run.scripts.program,
                         &run.scripts.script,
@@ -506,7 +510,19 @@ impl BatchTool {
                                 last_alive = Instant::now();
                                 let _ = host.tab_id();
                             }
-                            progress.cancel_wanted(host)
+                            if progress.cancel_wanted(host) && !progress.cancel_told {
+                                progress.cancel_told = true;
+                                host.notify_plugin(
+                                    None,
+                                    PluginNotification::Output {
+                                        text: tr!(
+                                            "batchTool: wird nach dieser Zeichnung abgebrochen …",
+                                            "batchTool: cancelling after this drawing …"
+                                        ),
+                                    },
+                                );
+                            }
+                            false
                         },
                     );
                     match outcome {
@@ -558,6 +574,10 @@ impl BatchTool {
                 break;
             }
             run.scripts.next += 1;
+            if run.progress.cancelled {
+                run.scripts.cancelled_after = Some(run.scripts.next);
+                break;
+            }
             let i = run.scripts.next;
             run.progress.report(
                 host,
