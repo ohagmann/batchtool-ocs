@@ -83,7 +83,7 @@ ab. `BATCHTOOL_OCS` nennt ein anderes Open CAD Studio für die Skripte.
 
 ## Installation
 
-Open CAD Studio ab v2026.48 (Plugin-Schnittstelle 33). Die Plugin-Datei (`libbatchtool_ocs.so`,
+Open CAD Studio mit Plugin-Schnittstelle 36 oder neuer (v2026.48 hat 33 und lädt batchTool 3.0.0 nicht). Die Plugin-Datei (`libbatchtool_ocs.so`,
 `batchtool_ocs.dll`) und `crates/batchtool-ocs/plugin.toml` in den Plugin-Ordner von Open CAD Studio legen:
 `~/.config/OpenCADStudio/plugins/batchtool/` (Linux), `%APPDATA%\OpenCADStudio\plugins\batchtool\` (Windows).
 Open CAD Studio neu starten.
@@ -133,7 +133,7 @@ are in the status bar.
 The language follows Open CAD Studio (German or English). Settings are kept in
 `~/.config/batchtool/settings.json` (Windows `%APPDATA%\batchtool\settings.json`).
 
-**Install:** Open CAD Studio v2026.48 or later. Put the plugin library and `crates/batchtool-ocs/plugin.toml` into
+**Install:** Open CAD Studio with plugin interface 36 or later (v2026.48 has 33 and does not load it). Put the plugin library and `crates/batchtool-ocs/plugin.toml` into
 `~/.config/OpenCADStudio/plugins/batchtool/` (Windows `%APPDATA%\OpenCADStudio\plugins\batchtool\`) and restart.
 
 **Manual** (German, with an English summary): [docs/handbuch/batchtool-handbuch.pdf](docs/handbuch/batchtool-handbuch.pdf).

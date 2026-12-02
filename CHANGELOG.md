@@ -6,11 +6,11 @@ Versionen von batchTool 2 für BricsCAD (Repository `batchToolPlugin`, BSL) fort
 ## [3.0.0] - unveröffentlicht
 
 ### Neu
-- **batchTool als Plugin für Open CAD Studio** (Rust, GPL-3.0-only), Plugin-Schnittstelle 33 (Open CAD Studio
-  v2026.48). Menüband-Reiter „batchTool“, Befehle `BATCHTOOL`/`BT`, `BT_…`. Oberfläche deutsch und englisch nach
+- **batchTool als Plugin für Open CAD Studio** (Rust, GPL-3.0-only), Plugin-Schnittstelle 36 (Open CAD Studio
+  nach v2026.48). Menüband-Reiter „batchTool“, Befehle `BATCHTOOL`/`BT`, `BT_…`. Oberfläche deutsch und englisch nach
   der Sprache von Open CAD Studio.
-- Ein Fenster mit den Reitern Dateien, Text, Attribute, Layer, Skripte. Die Einstellungen aller Reiter bleiben
-  erhalten (`settings.json`).
+- Ein Fenster mit den Reitern Dateien, Text, Attribute, Layer, Skripte; der gezeigte ist blau (Knopf im
+  Hauptfarbton, neu in Schnittstelle 36). Die Einstellungen aller Reiter bleiben erhalten (`settings.json`).
 - Text, Attribute und Layer bearbeitet batchTool im Zeichnungsmodell von Open CAD Studio, ohne Editor: jede
   Zeichnung wird einmal gelesen und nur bei einer Änderung einmal geschrieben (im Format, das sie hatte). 400
   Testzeichnungen in 2,6 s.
@@ -52,5 +52,7 @@ Versionen von batchTool 2 für BricsCAD (Repository `batchToolPlugin`, BSL) fort
 - Open CAD Studio v2026.48 unter Linux auf einem eigenen Testbildschirm: alle Reiter, Layer einlesen, Lauf über 8
   und 400 erfundene Zeichnungen (zweiter Lauf: nichts geändert, nichts geschrieben), Skripte auf 400 Zeichnungen,
   Abbrechen, englische Oberfläche.
+- Testbuild mit Schnittstelle 36: lädt neben openCirt und openCableDesign, blauer Reiter, Lauf über 12 erfundene
+  Zeichnungen mit Text, Attributen, Layern und Skripten.
 - BricsCAD V27: `AUDIT` ohne Fehler bei von batchTool geschriebenen und danach per Skript gespeicherten
   Zeichnungen; Texte, Attribute und Layer wie erwartet.

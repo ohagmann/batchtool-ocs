@@ -14,8 +14,8 @@ use batchtool_core::layers::{standard_linetypes, LayerColor, LayerOperation, Lay
 use batchtool_core::scripts::ScriptEntry;
 use batchtool_core::tr;
 use ocs_plugin_api::dialog::{
-    DialogActionResponse, DialogControl, DialogDef, DialogEvent, DialogResponse, DialogValue,
-    TextStyle,
+    ButtonStyle, DialogActionResponse, DialogControl, DialogDef, DialogEvent, DialogResponse,
+    DialogValue, TextStyle,
 };
 use ocs_plugin_api::host::{CommandStep, InteractiveCommand};
 
@@ -460,15 +460,21 @@ impl MainDialog {
         let title = format!("batchTool {}", env!("CARGO_PKG_VERSION"));
         let mut d = DialogDef::new(title).width(800.0);
         // The tab row.
+        // The tab row: the page shown in the primary colour, as the dialog's
+        // confirm button (plugin API v36).
         d = d.with_control(row(Page::ALL
             .iter()
-            .map(|p| {
-                let label = if *p == st.page {
-                    format!("▸ {} ◂", p.label())
+            .map(|p| DialogControl::StyledButton {
+                id: p.id().into(),
+                label: p.label(),
+                style: if *p == st.page {
+                    ButtonStyle::Primary
                 } else {
-                    p.label()
-                };
-                button(p.id(), label, Some(140.0))
+                    ButtonStyle::Normal
+                },
+                action: None,
+                align_h: None,
+                width: Some(140.0),
             })
             .collect()));
         if let Some((m, style)) = &self.message {
@@ -1531,7 +1537,27 @@ mod tests {
         let d = MainDialog::new(shared.clone());
         for p in Page::ALL {
             shared.lock().unwrap().page = p;
-            assert!(!d.def().rows.is_empty());
+            let def = d.def();
+            // The tab row: exactly the page shown in the primary style.
+            let DialogControl::Row { controls, .. } = &def.rows[0].controls[0] else {
+                panic!("tab row first");
+            };
+            let primary: Vec<&str> = controls
+                .iter()
+                .filter_map(|c| match c {
+                    DialogControl::StyledButton {
+                        id,
+                        style: ButtonStyle::Primary,
+                        ..
+                    } => Some(id.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(primary, [p.id()]);
+            assert!(controls.iter().all(|c| match c {
+                DialogControl::StyledButton { label, .. } => !label.contains('▸'),
+                _ => false,
+            }));
         }
     }
 }

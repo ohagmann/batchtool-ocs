@@ -181,7 +181,7 @@ Gemeint ist dasselbe.]
 == Das Fenster <fenster>
 
 Oben im Fenster stehen die fünf Reiter als Knöpfe: *Dateien*, *Text*, *Attribute*, *Layer*,
-*Skripte*. Der gezeigte ist mit ▸ ◂ markiert. Ein Klick wechselt den Reiter; was eingetragen
+*Skripte*. Der gezeigte ist blau. Ein Klick wechselt den Reiter; was eingetragen
 ist, bleibt erhalten – auch nach dem Schließen und nach einem Neustart von Open CAD Studio
 (@einstellungen).
 
@@ -196,7 +196,8 @@ Die Oberfläche ist deutsch oder englisch, je nach Sprache von Open CAD Studio.
 
 = Installation <installation>
 
-batchTool braucht Open CAD Studio ab Version 2026.48 (Plugin-Schnittstelle 33). Das Plugin
+batchTool braucht Open CAD Studio mit Plugin-Schnittstelle 36 oder neuer; Version 2026.48 hat
+noch Schnittstelle 33 und lädt es nicht. Das Plugin
 besteht aus zwei Dateien:
 
 - `libbatchtool_ocs.so` (Linux) bzw. `batchtool_ocs.dll` (Windows),
@@ -622,8 +623,8 @@ Copyright © 2025–2026 Oliver Hagmann.
 #set text(lang: "en")
 = English summary <english>
 
-batchTool changes many DWG drawings in one go. It is a plugin for *Open CAD Studio* (version
-2026.48 or later, plugin interface 33) and the successor of batchTool 2 for BricsCAD. Texts,
+batchTool changes many DWG drawings in one go. It is a plugin for *Open CAD Studio* (plugin
+interface 36 or later, newer than version 2026.48) and the successor of batchTool 2 for BricsCAD. Texts,
 attributes and layers are changed directly in the files, without opening them in the editor;
 scripts run per drawing in an Open CAD Studio without window. The user interface follows the
 language of Open CAD Studio (German or English).

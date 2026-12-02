@@ -7,7 +7,7 @@ author = "Oliver Hagmann"
 license = "GPL-3.0-only"
 
 [opencad]
-api_version = 33
+api_version = 36
 ribbon_order = 45
 command_prefixes = ["BT_"]
 xdata_apps = []
