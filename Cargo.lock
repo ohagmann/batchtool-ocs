@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=249d4d01f82db17e2d9f24886eb4cdb770e63ad8#249d4d01f82db17e2d9f24886eb4cdb770e63ad8"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=6aec911cbb8672c7ad3315d9746f42065103c292#6aec911cbb8672c7ad3315d9746f42065103c292"
 dependencies = [
  "anyhow",
  "bitflags",
@@ -660,7 +660,7 @@ dependencies = [
 [[package]]
 name = "ocs_plugin_api"
 version = "0.2.1"
-source = "git+https://github.com/ohagmann/OpenCADStudio?rev=f4e4acfc82d1bf13e9ce38f494c15341ce1936ff#f4e4acfc82d1bf13e9ce38f494c15341ce1936ff"
+source = "git+https://github.com/HakanSeven12/OpenCADStudio?rev=83873c2350dfb5d4c7f4cdf311bbd4ecefd6f079#83873c2350dfb5d4c7f4cdf311bbd4ecefd6f079"
 dependencies = [
  "bincode",
  "cargo-lock",
@@ -697,7 +697,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=7e501c0afda79dc61d07d76f96fedb9a4c644e02#7e501c0afda79dc61d07d76f96fedb9a4c644e02"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=385c44933e9e472fa473f0acd6fb3bf56f630632#385c44933e9e472fa473f0acd6fb3bf56f630632"
 dependencies = [
  "acadrust",
  "serde",
