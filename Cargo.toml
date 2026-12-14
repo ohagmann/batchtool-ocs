@@ -12,12 +12,12 @@ repository = "https://github.com/ohagmann/batchtool-ocs"
 [workspace.dependencies]
 # The drawing model Open CAD Studio is built on (MPL-2.0). Same revision as the
 # host, so the plugin reads and writes drawings exactly as the editor does.
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "385c44933e9e472fa473f0acd6fb3bf56f630632" }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "def3ebf3ee8da55578233f18ef2c4e818d7124f6" }
 # The Open CAD Studio plugin contract (GPL-3.0-only), at the host revision the
 # plugin is built against: API v36 (StyledButton, merge of #4064). The plugin
 # reports the API version of this crate, so it runs on every host from v36 on;
 # a later revision would raise that floor.
-ocs_plugin_api = { git = "https://github.com/HakanSeven12/OpenCADStudio", rev = "83873c2350dfb5d4c7f4cdf311bbd4ecefd6f079", features = ["host"] }
+ocs_plugin_api = { git = "https://github.com/HakanSeven12/OpenCADStudio", rev = "ea0f51e65c546198bba333c95afff016d5f1866f", features = ["host"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
